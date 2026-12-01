@@ -50,7 +50,7 @@ def compute_committed_breakdown(df_v: pd.DataFrame, months_in_period: int | floa
 
 
 def compute_variable_breakdown(df_v: pd.DataFrame, months_in_period: int | float) -> pd.DataFrame:
-    """Return sorted DataFrame of positive net Variable Spend monthly averages."""
+    """Return sorted DataFrame of non-zero net Variable Spend monthly averages."""
     months = max(1, months_in_period)
     var_exp = df_v[df_v["Spend_Type"] == "Variable Expense"].groupby("Category")["Amount"].sum()
     var_ref = df_v[df_v["Spend_Type"] == "Variable Refund"].groupby("Category")["Amount"].sum()
@@ -59,7 +59,7 @@ def compute_variable_breakdown(df_v: pd.DataFrame, months_in_period: int | float
         .reset_index()
         .rename(columns={"Amount": "Avg P/M (£)"})
     )
-    var_df = var_df[var_df["Avg P/M (£)"] > 0]
+    var_df = var_df[var_df["Avg P/M (£)"] != 0]
     if not var_df.empty:
         var_df = var_df.sort_values(by="Avg P/M (£)", ascending=False).reset_index(drop=True)
     return var_df

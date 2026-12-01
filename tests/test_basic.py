@@ -72,9 +72,10 @@ def test_cashflow_breakdown_calculations():
     assert list(com_df["Category"]) == ["Bills", "Groceries"]
     assert com_df["Avg P/M (£)"].tolist() == [50.0, 25.0]  # (120-20)/2=50, 50/2=25
 
-    # Holidays has net -20.0 (80 expense - 100 refund), so Variable (> 0) drops it
+    # Holidays has net -20.0 (80 expense - 100 refund) -> -10.0/mo over 2 months
     var_df = compute_variable_breakdown(df, months_in_period=2)
-    assert var_df.empty
+    assert list(var_df["Category"]) == ["Holidays"]
+    assert var_df["Avg P/M (£)"].tolist() == [-10.0]
 
     inc_total, inc_cats = compute_income_breakdown(df, months_in_period=2)
     assert inc_total == 250.0
