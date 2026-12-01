@@ -109,6 +109,7 @@ export interface DashboardPayload {
     net_expenses: number;
     net_flow: number;
     months_in_period: number;
+    excluded_current_month?: boolean;
     avg_income: number;
     avg_baseline: number;
     spare_cash: number;

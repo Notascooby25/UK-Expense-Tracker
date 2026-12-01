@@ -234,7 +234,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     }
   };
 
-  const loadDrilldown = async (cat: string) => {
+  const loadDrilldown = async (cat: string, includeOneOffs = false) => {
     const reqId = ++latestDrilldownIdRef.current;
     setInspectCategory(cat);
     // Instantly clear previous category's drilldown to prevent stale data display
@@ -249,7 +249,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         hide_internal: hideInternal,
         net_spend_mode: netSpendMode,
         ignore_legacy: ignoreLegacy,
-        exclude_exceptional: excludeExceptional,
+        exclude_exceptional: includeOneOffs ? false : excludeExceptional,
         months: selectedMonths,
         include_categories: includeCategories,
         exclude_categories: excludeCategories,
@@ -341,6 +341,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
   const handleSelectLast3Months = () => {
     const curIdx = new Date().getMonth();
+    // In Jan/Feb the last 3 months cross a calendar year boundary; switch to Rolling Period
+    if (selectedPeriod === currentYear && curIdx < 2) {
+      setTimeMode('Rolling Period');
+      setSelectedPeriod('Last 3 Months');
+      setSelectedMonths([]);
+      return;
+    }
     const last3 = [
       MONTH_OPTIONS[(curIdx - 2 + 12) % 12].full,
       MONTH_OPTIONS[(curIdx - 1 + 12) % 12].full,
@@ -493,6 +500,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     net_expenses: 0,
     net_flow: 0,
     months_in_period: 1,
+    excluded_current_month: false,
     avg_income: 0,
     avg_baseline: 0,
     spare_cash: 0,
@@ -509,7 +517,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         : data?.filter_options.rolling_periods || ['This Month', 'Last 3 Months', 'Last 6 Months', 'Last 12 Months'];
 
   const hypotheticalSalary =
-    typeof whatIfSalary === 'number' && whatIfSalary > 0 ? whatIfSalary : metrics.avg_income;
+    typeof whatIfSalary === 'number' && !Number.isNaN(whatIfSalary) && whatIfSalary >= 0
+      ? whatIfSalary
+      : metrics.avg_income;
   const newDiscretionary = hypotheticalSalary - metrics.avg_baseline;
 
   return (
@@ -718,7 +728,22 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       </section>
 
       {/* 2. KPI Metrics Grid */}
-      <section className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <section className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#485b69] dark:text-[#b0bec5]">
+            <CalendarDays className="w-3.5 h-3.5 text-cyan-500" />
+            <span>
+              {metrics.months_in_period === 1
+                ? metrics.excluded_current_month
+                  ? 'Averaged over 1 completed month (excludes current month)'
+                  : 'Single-month view (1 month)'
+                : metrics.excluded_current_month
+                  ? `Averaged over ${metrics.months_in_period} completed months (excludes current month)`
+                  : `Averaged over ${metrics.months_in_period} months`}
+            </span>
+          </span>
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <div className="bg-white dark:bg-[#1b262c] border border-[#d6dfe5] dark:border-[#32424a] rounded-lg p-3.5">
           <div className="text-xs text-[#485b69] dark:text-[#b0bec5] mb-1 font-medium">
             Avg Income /Mo
@@ -771,6 +796,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             Net flow: £{metrics.net_flow.toLocaleString('en-GB', { minimumFractionDigits: 2 })}
           </div>
         </div>
+        </div>
       </section>
 
       {/* 3. Recent Month vs. Average Insight Banner & What-If Calculator */}
@@ -806,8 +832,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       data.recent_delta.variable_diff <= 0 ? 'text-[#2ecc71]' : 'text-[#f39c12]'
                     }
                   >
-                    {data.recent_delta.variable_diff <= 0 ? '£' : '+£'}
-                    {data.recent_delta.variable_diff.toFixed(2)} vs historical avg
+                    {data.recent_delta.variable_diff < 0
+                      ? `-£${Math.abs(data.recent_delta.variable_diff).toFixed(2)}`
+                      : `+£${data.recent_delta.variable_diff.toFixed(2)}`}{' '}
+                    vs historical avg
                   </span>
                   ). Committed bills were £{data.recent_delta.committed_actual.toFixed(2)}.
                 </p>
@@ -1064,7 +1092,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 <button
                   key={item.category}
                   type="button"
-                  onClick={() => loadDrilldown(item.category)}
+                  onClick={() => loadDrilldown(item.category, true)}
                   className="px-2.5 py-1 rounded bg-amber-900/60 hover:bg-amber-800/80 text-amber-100 font-semibold text-[11px] border border-amber-700/60 transition-colors"
                 >
                   Inspect {item.category}

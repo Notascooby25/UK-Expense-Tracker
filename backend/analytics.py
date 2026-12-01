@@ -136,6 +136,10 @@ def prepare_filtered_dashboard_df(
     if incl and not df_v.empty:
         df_v = df_v[df_v["Category"].isin(incl)]
 
+    excl = filters.get("exclude_categories") or []
+    if excl and not df_v.empty:
+        df_v = df_v[~df_v["Category"].isin(excl)]
+
     exceptional_summary = []
     exceptional_cats = set(settings.get("exceptional_categories", []))
     if not df_v.empty:
@@ -160,16 +164,8 @@ def prepare_filtered_dashboard_df(
             if bool(filters.get("exclude_exceptional", True)):
                 df_v = df_v[~exc_mask]
 
-    if time_mode == "Rolling Period":
-        months_in_period = int(
-            ROLLING_OPTIONS.get(
-                selected_period, max(1, df_v["Month_Year"].nunique() if not df_v.empty else 1)
-            )
-        )
-    elif time_mode == "Calendar Year" and selected_months:
-        months_in_period = int(max(1, len(selected_months)))
-    else:
-        months_in_period = int(max(1, df_v["Month_Year"].nunique() if not df_v.empty else 1))
+    avg_df, excluded_current_month = _split_completed_months(df_v, filters)
+    months_in_period = _compute_months_in_period(avg_df, filters, excluded_current_month)
 
     return (
         df_v,
@@ -182,6 +178,96 @@ def prepare_filtered_dashboard_df(
         },
         exceptional_summary,
     )
+
+
+_MONTH_NAME_TO_NUM: dict[str, int] = {
+    "january": 1,
+    "jan": 1,
+    "february": 2,
+    "feb": 2,
+    "march": 3,
+    "mar": 3,
+    "april": 4,
+    "apr": 4,
+    "may": 5,
+    "june": 6,
+    "jun": 6,
+    "july": 7,
+    "jul": 7,
+    "august": 8,
+    "aug": 8,
+    "september": 9,
+    "sep": 9,
+    "october": 10,
+    "oct": 10,
+    "november": 11,
+    "nov": 11,
+    "december": 12,
+    "dec": 12,
+}
+
+
+def _split_completed_months(
+    df_v: pd.DataFrame, filters: dict[str, Any]
+) -> tuple[pd.DataFrame, bool]:
+    """Return (df_for_averages, excluded_current_month).
+
+    When a multi-month period contains both earlier completed months and the current
+    unfinished calendar month, exclude the current month from monthly averages so
+    early-month partial data does not drag averages down.
+    """
+    if df_v.empty:
+        return df_v, False
+
+    time_mode = str(filters.get("time_mode", "Financial Year"))
+    selected_period = str(filters.get("selected_period", "All"))
+    if time_mode == "Rolling Period" and selected_period == "This Month":
+        return df_v, False
+
+    current_month_str = pd.Timestamp.now().to_period("M").strftime("%Y-%m")
+    has_current = bool((df_v["Month_Year"] == current_month_str).any())
+    has_completed = bool((df_v["Month_Year"] < current_month_str).any())
+    if has_current and has_completed:
+        return df_v[df_v["Month_Year"] < current_month_str], True
+    return df_v, False
+
+
+def _compute_months_in_period(
+    avg_df: pd.DataFrame, filters: dict[str, Any], excluded_current_month: bool
+) -> int:
+    """Calculate the month divisor for monthly averages."""
+    time_mode = str(filters.get("time_mode", "Financial Year"))
+    selected_period = str(filters.get("selected_period", "All"))
+    selected_months = filters.get("months") or []
+
+    actual_months = int(max(1, avg_df["Month_Year"].nunique() if not avg_df.empty else 1))
+
+    if time_mode == "Rolling Period":
+        if selected_period == "This Month":
+            return 1
+        window = int(ROLLING_OPTIONS.get(selected_period, actual_months))
+        return int(max(1, min(window, actual_months)))
+
+    if time_mode == "Calendar Year" and selected_months:
+        if selected_period == "All":
+            return actual_months
+        selected_nums = {
+            _MONTH_NAME_TO_NUM[str(m).strip().lower()]
+            for m in selected_months
+            if str(m).strip().lower() in _MONTH_NAME_TO_NUM
+        }
+        if not selected_nums:
+            return actual_months
+        now = pd.Timestamp.now()
+        if selected_period == str(now.year):
+            if excluded_current_month:
+                eligible = [m for m in selected_nums if m < now.month]
+            else:
+                eligible = [m for m in selected_nums if m <= now.month]
+            return int(max(1, len(eligible))) if eligible else actual_months
+        return int(max(1, len(selected_nums)))
+
+    return actual_months
 
 
 def build_dashboard_data(
@@ -203,6 +289,7 @@ def build_dashboard_data(
                 "net_expenses": 0.0,
                 "net_flow": 0.0,
                 "months_in_period": 1,
+                "excluded_current_month": False,
                 "avg_income": 0.0,
                 "avg_baseline": 0.0,
                 "spare_cash": 0.0,
@@ -227,6 +314,7 @@ def build_dashboard_data(
             },
         }
 
+    # Period totals across all transactions in the selected period
     inc = float(df_v[df_v["Spend_Type"] == "True Income"]["Amount"].sum())
     gross_com = float(df_v[df_v["Spend_Type"] == "Committed Expense"]["Amount"].sum())
     gross_var = float(df_v[df_v["Spend_Type"] == "Variable Expense"]["Amount"].sum())
@@ -237,18 +325,31 @@ def build_dashboard_data(
     exp_var = round(gross_var - ref_var, 2)
     exp_total = round(exp_com + exp_var, 2)
 
-    avg_monthly = round(exp_total / months_in_period, 2)
-    avg_baseline = round(exp_com / months_in_period, 2)
-    avg_income = round(inc / months_in_period, 2)
+    # Monthly averages exclude the current unfinished month when completed months exist
+    avg_df, excluded_current_month = _split_completed_months(df_v, filters)
+    avg_inc_total = float(avg_df[avg_df["Spend_Type"] == "True Income"]["Amount"].sum())
+    avg_com_total = float(
+        avg_df[avg_df["Spend_Type"] == "Committed Expense"]["Amount"].sum()
+        - avg_df[avg_df["Spend_Type"] == "Committed Refund"]["Amount"].sum()
+    )
+    avg_var_total = float(
+        avg_df[avg_df["Spend_Type"] == "Variable Expense"]["Amount"].sum()
+        - avg_df[avg_df["Spend_Type"] == "Variable Refund"]["Amount"].sum()
+    )
+
+    avg_baseline = round(avg_com_total / months_in_period, 2)
+    avg_variable = round(avg_var_total / months_in_period, 2)
+    avg_monthly = round((avg_com_total + avg_var_total) / months_in_period, 2)
+    avg_income = round(avg_inc_total / months_in_period, 2)
     spare_cash = round(avg_income - avg_baseline, 2)
 
-    # Recent month delta analysis
+    # Recent completed month delta analysis
     recent_delta = None
-    distinct_months = df_v["Month_Year"].nunique()
+    distinct_months = avg_df["Month_Year"].nunique()
     if distinct_months >= 2:
-        last_month = str(df_v["Month_Year"].max())
-        df_last = df_v[df_v["Month_Year"] == last_month]
-        df_prev = df_v[df_v["Month_Year"] != last_month]
+        last_month = str(avg_df["Month_Year"].max())
+        df_last = avg_df[avg_df["Month_Year"] == last_month]
+        df_prev = avg_df[avg_df["Month_Year"] != last_month]
 
         last_m_com = float(
             df_last[df_last["Spend_Type"] == "Committed Expense"]["Amount"].sum()
@@ -283,11 +384,11 @@ def build_dashboard_data(
             "variable_diff": round(last_m_var - avg_m_var, 2),
         }
 
-    # Cashflow breakdown via cashflow_utils
-    inc_total, inc_cats = compute_income_breakdown(df_v, months_in_period)
-    com_df = compute_committed_breakdown(df_v, months_in_period)
-    var_df = compute_variable_breakdown(df_v, months_in_period)
-    sav_cats = compute_savings_breakdown(df_v, months_in_period)
+    # Cashflow breakdown via cashflow_utils (uses same completed-month avg_df as KPI averages)
+    inc_total, inc_cats = compute_income_breakdown(avg_df, months_in_period)
+    com_df = compute_committed_breakdown(avg_df, months_in_period)
+    var_df = compute_variable_breakdown(avg_df, months_in_period)
+    sav_cats = compute_savings_breakdown(avg_df, months_in_period)
 
     com_records = [
         {"category": str(r["Category"]), "avg_monthly": round(float(r["Avg P/M (£)"]), 2)}
@@ -298,69 +399,93 @@ def build_dashboard_data(
         for _, r in var_df.iterrows()
     ]
 
-    # Monthly cashflow chart series
+    # Monthly cashflow chart series (net of refunds)
     ms = (
         df_v.groupby(["Month_Year", "Spend_Type"])["Amount"]
         .sum()
         .unstack(fill_value=0)
         .reset_index()
     )
-    for col in ("True Income", "Committed Expense", "Variable Expense"):
+    for col in (
+        "True Income",
+        "Committed Expense",
+        "Variable Expense",
+        "Committed Refund",
+        "Variable Refund",
+    ):
         if col not in ms.columns:
             ms[col] = 0.0
-    monthly_cashflow = [
-        {
-            "month": str(r["Month_Year"]),
-            "income": round(float(r["True Income"]), 2),
-            "committed": round(float(r["Committed Expense"]), 2),
-            "variable": round(float(r["Variable Expense"]), 2),
-            "total_expense": round(float(r["Committed Expense"]) + float(r["Variable Expense"]), 2),
-        }
-        for _, r in ms.iterrows()
-    ]
+    monthly_cashflow = []
+    for _, r in ms.iterrows():
+        m_com = round(float(r["Committed Expense"]) - float(r["Committed Refund"]), 2)
+        m_var = round(float(r["Variable Expense"]) - float(r["Variable Refund"]), 2)
+        monthly_cashflow.append(
+            {
+                "month": str(r["Month_Year"]),
+                "income": round(float(r["True Income"]), 2),
+                "committed": m_com,
+                "variable": m_var,
+                "total_expense": round(m_com + m_var, 2),
+            }
+        )
 
-    # Cumulative wealth chart series
+    # Cumulative wealth chart series (net of refunds)
     daily_records = []
     for dt_val, grp in df_v.groupby("Date"):
         day_inc = float(grp[grp["Spend_Type"] == "True Income"]["Amount"].sum())
         day_exp = float(grp[grp["Spend_Type"].str.contains("Expense")]["Amount"].sum())
-        daily_records.append({"date": dt_val.strftime("%Y-%m-%d"), "net": day_inc - day_exp})
+        day_ref = float(grp[grp["Spend_Type"].str.contains("Refund")]["Amount"].sum())
+        daily_records.append(
+            {"date": dt_val.strftime("%Y-%m-%d"), "net": day_inc - (day_exp - day_ref)}
+        )
     running = 0.0
     cumulative_wealth = []
     for item in daily_records:
         running = round(running + item["net"], 2)
         cumulative_wealth.append({"date": item["date"], "cumulative": running})
 
-    # Top 10 Categories & Top 10 Merchants
-    exp_only = df_v[df_v["Spend_Type"].str.contains("Expense")]
-    top_cats_s = (
-        exp_only.groupby("Category")["Amount"].sum().nlargest(10).reset_index()
-        if not exp_only.empty
-        else pd.DataFrame(columns=["Category", "Amount"])
+    # Signed net spend DataFrame for Top Categories, Top Merchants, and Bank > Category charts
+    spend_mask = df_v["Spend_Type"].isin(
+        {"Committed Expense", "Variable Expense", "Committed Refund", "Variable Refund"}
     )
-    top_merch_s = (
-        exp_only.groupby("Name")["Amount"].sum().nlargest(10).reset_index()
-        if not exp_only.empty
-        else pd.DataFrame(columns=["Name", "Amount"])
-    )
+    net_spend_df = df_v[spend_mask].copy()
+    if not net_spend_df.empty:
+        net_spend_df["Net_Amount"] = net_spend_df["Amount"].where(
+            net_spend_df["Spend_Type"].str.contains("Expense"),
+            -net_spend_df["Amount"],
+        )
 
-    # Bank > Category breakdown
+    # Top 10 Categories & Top 10 Merchants (net spend > 0)
+    if not net_spend_df.empty:
+        cat_net = net_spend_df.groupby("Category")["Net_Amount"].sum()
+        top_cats_s = cat_net[cat_net > 0].nlargest(10).reset_index()
+        merch_net = net_spend_df.groupby("Name")["Net_Amount"].sum()
+        top_merch_s = merch_net[merch_net > 0].nlargest(10).reset_index()
+    else:
+        top_cats_s = pd.DataFrame(columns=["Category", "Net_Amount"])
+        top_merch_s = pd.DataFrame(columns=["Name", "Net_Amount"])
+
+    # Bank > Category breakdown (net spend > 0)
     bank_cat_breakdown = []
-    if not exp_only.empty:
+    if not net_spend_df.empty:
         bc_grp = (
-            exp_only.assign(
-                Category=exp_only["Category"].replace("", "Uncategorized").fillna("Uncategorized")
+            net_spend_df.assign(
+                Category=net_spend_df["Category"]
+                .replace("", "Uncategorized")
+                .fillna("Uncategorized")
             )
-            .groupby(["Bank", "Category"])["Amount"]
+            .groupby(["Bank", "Category"])["Net_Amount"]
             .sum()
             .reset_index()
         )
-        for _, r in bc_grp[bc_grp["Amount"] > 0].sort_values("Amount", ascending=False).iterrows():
+        for _, r in (
+            bc_grp[bc_grp["Net_Amount"] > 0].sort_values("Net_Amount", ascending=False).iterrows()
+        ):
             bank_cat_breakdown.append(
                 {
                     "bank": str(r["Bank"]),
                     "category": str(r["Category"]),
-                    "amount": round(float(r["Amount"]), 2),
+                    "amount": round(float(r["Net_Amount"]), 2),
                 }
             )
 
@@ -374,6 +499,7 @@ def build_dashboard_data(
             "net_expenses": exp_total,
             "net_flow": round(inc - exp_total, 2),
             "months_in_period": months_in_period,
+            "excluded_current_month": excluded_current_month,
             "avg_income": avg_income,
             "avg_baseline": avg_baseline,
             "spare_cash": spare_cash,
@@ -392,9 +518,9 @@ def build_dashboard_data(
                 }
                 for cat, cat_sum, merchants in inc_cats
             ],
-            "committed_total": round(sum(x["avg_monthly"] for x in com_records), 2),
+            "committed_total": avg_baseline,
             "committed": com_records,
-            "variable_total": round(sum(x["avg_monthly"] for x in var_records), 2),
+            "variable_total": avg_variable,
             "variable": var_records,
             "savings": [
                 {
@@ -411,11 +537,11 @@ def build_dashboard_data(
             "monthly_cashflow": monthly_cashflow,
             "cumulative_wealth": cumulative_wealth,
             "top_categories": [
-                {"category": str(r["Category"]), "amount": round(float(r["Amount"]), 2)}
+                {"category": str(r["Category"]), "amount": round(float(r["Net_Amount"]), 2)}
                 for _, r in top_cats_s.iterrows()
             ],
             "top_merchants": [
-                {"merchant": str(r["Name"]), "amount": round(float(r["Amount"]), 2)}
+                {"merchant": str(r["Name"]), "amount": round(float(r["Net_Amount"]), 2)}
                 for _, r in top_merch_s.iterrows()
             ],
             "bank_category_breakdown": bank_cat_breakdown,
@@ -431,7 +557,9 @@ def build_category_drilldown(
     drill_filters = dict(filters)
     if target in INTERNAL_CATEGORIES:
         drill_filters["hide_internal"] = False
-    drill_filters["exclude_exceptional"] = False
+    exceptional_cats = set(settings.get("exceptional_categories", []))
+    if target in exceptional_cats:
+        drill_filters["exclude_exceptional"] = False
     drill_filters["net_spend_mode"] = False
 
     df_v, months_in_period, _, _ = prepare_filtered_dashboard_df(df, settings, drill_filters)
@@ -789,13 +917,12 @@ def build_intelligence_data(
                 "M"
             )
             all_unique_periods = sorted(list(df_all_var_copy["Month_Period"].unique()))
-            if len(all_unique_periods) >= 2:
-                recent_periods = (
-                    all_unique_periods[-3:]
-                    if len(all_unique_periods) >= 3
-                    else all_unique_periods[-1:]
-                )
-                baseline_periods = all_unique_periods[: -len(recent_periods)]
+            current_period = pd.Timestamp.now().to_period("M")
+            completed_periods = [p for p in all_unique_periods if p < current_period]
+            eval_periods = completed_periods if len(completed_periods) >= 2 else all_unique_periods
+            if len(eval_periods) >= 2:
+                recent_periods = eval_periods[-3:] if len(eval_periods) >= 3 else eval_periods[-1:]
+                baseline_periods = eval_periods[: -len(recent_periods)]
                 if len(baseline_periods) > 6:
                     baseline_periods = baseline_periods[-6:]
 

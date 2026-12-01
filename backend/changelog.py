@@ -4,9 +4,22 @@ from __future__ import annotations
 
 from typing import Any
 
-APP_VERSION = "0.8.8"
+APP_VERSION = "0.8.9"
 
 CHANGELOG: list[dict[str, Any]] = [
+    {
+        "version": "0.8.9",
+        "date": "01 Dec 2026",
+        "title": "Accurate Dashboard Averages & Net Spend Charts",
+        "changes": [
+            "Multi-month averages, the Recent Month Insight banner, and Category Creep warnings now exclude the current unfinished month when completed months exist, so early-month partial data no longer pulls averages down.",
+            "Fixed monthly average divisors when filtering Calendar Year 'All' by specific months, when using Rolling Periods on accounts with shorter history, and when clicking 'Last 3 Months' in January or February.",
+            "Added a label above the Dashboard KPI cards showing exactly how many months the averages are divided by.",
+            "All Dashboard charts (Monthly Cash Flow, Cumulative Wealth, Top Categories, Top Merchants, and Bank & Categories) now subtract refunds so they match the KPI cards and Cash Flow Breakdown.",
+            "Net-refunded variable categories now stay visible in the Cash Flow Breakdown, removing mismatches with Avg Spend /Mo, and category drill-downs now respect 'Exclude One-Offs' unless opened from the Excluded One-Off banner.",
+            "Fixed the Wage Reduction What-If Calculator so entering £0 works properly, wired up category exclusion filters, and fixed negative difference formatting (-£ instead of £-).",
+        ],
+    },
     {
         "version": "0.8.8",
         "date": "18 Nov 2026",

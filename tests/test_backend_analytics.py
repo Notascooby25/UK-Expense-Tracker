@@ -291,3 +291,243 @@ def test_spend_rescuer_lifestyle_habits_and_category_creep():
     assert groc_creep["recent_avg_monthly"] == 450.0
     assert groc_creep["monthly_increase"] == 250.0
     assert groc_creep["pct_increase"] == 125.0
+
+
+def _make_tx(
+    date: str,
+    name: str,
+    amount: float,
+    tx_type: str = "Expense",
+    category: str = "Groceries",
+    bank: str = "Monzo",
+    fy: str = "2025/26",
+    is_exceptional: bool = False,
+) -> dict:
+    return {
+        "Date": pd.Timestamp(date),
+        "Name": name,
+        "Amount": amount,
+        "Transaction_Type": tx_type,
+        "Bank": bank,
+        "Category": category,
+        "Notes": "",
+        "Financial_Year": fy,
+        "Is_Subscription": False,
+        "Is_Exceptional": is_exceptional,
+    }
+
+
+def test_dashboard_calendar_year_all_with_month_filter_divides_by_distinct_months():
+    """Calendar Year='All' + specific month selected must divide by distinct year-months, not 1."""
+    from backend.analytics import build_dashboard_data
+
+    df = pd.DataFrame(
+        [
+            _make_tx("2023-01-15", "Tesco", 300.0, fy="2022/23"),
+            _make_tx("2024-01-15", "Tesco", 300.0, fy="2023/24"),
+            _make_tx("2025-01-15", "Tesco", 300.0, fy="2024/25"),
+        ]
+    )
+    res = build_dashboard_data(
+        df,
+        {"committed_categories": []},
+        {"time_mode": "Calendar Year", "selected_period": "All", "months": ["January"]},
+    )
+    assert res["metrics"]["months_in_period"] == 3
+    assert res["metrics"]["avg_monthly_spend"] == 300.0
+
+
+def test_dashboard_rolling_period_caps_divisor_to_available_months():
+    """Rolling Period with sparse history caps divisor at actual available months."""
+    from backend.analytics import build_dashboard_data
+
+    now = pd.Timestamp.now().normalize()
+    m1 = (now - pd.DateOffset(months=3)).replace(day=15).strftime("%Y-%m-%d")
+    m2 = (now - pd.DateOffset(months=2)).replace(day=15).strftime("%Y-%m-%d")
+    m3 = (now - pd.DateOffset(months=1)).replace(day=15).strftime("%Y-%m-%d")
+
+    df = pd.DataFrame(
+        [
+            _make_tx(m1, "Tesco", 200.0),
+            _make_tx(m2, "Tesco", 200.0),
+            _make_tx(m3, "Tesco", 200.0),
+        ]
+    )
+    res = build_dashboard_data(
+        df,
+        {"committed_categories": []},
+        {"time_mode": "Rolling Period", "selected_period": "Last 12 Months"},
+    )
+    assert res["metrics"]["months_in_period"] == 3
+    assert res["metrics"]["avg_monthly_spend"] == 200.0
+
+
+def test_dashboard_excludes_current_incomplete_month_from_multi_month_averages_and_recent_delta():
+    """Multi-month averages and Recent Month Insight exclude the current unfinished month."""
+    from backend.analytics import build_dashboard_data
+
+    now = pd.Timestamp.now().normalize()
+    cur_date = now.replace(day=1).strftime("%Y-%m-%d")
+    m1_dt = (now - pd.DateOffset(months=2)).replace(day=15)
+    m2_dt = (now - pd.DateOffset(months=1)).replace(day=15)
+    m2_ym = m2_dt.to_period("M").strftime("%Y-%m")
+
+    df = pd.DataFrame(
+        [
+            _make_tx(
+                m1_dt.strftime("%Y-%m-%d"), "Employer", 3000.0, tx_type="Income", category="Income"
+            ),
+            _make_tx(m1_dt.strftime("%Y-%m-%d"), "Tesco", 400.0),
+            _make_tx(
+                m2_dt.strftime("%Y-%m-%d"), "Employer", 3000.0, tx_type="Income", category="Income"
+            ),
+            _make_tx(m2_dt.strftime("%Y-%m-%d"), "Tesco", 600.0),
+            # Current unfinished month with a single tiny £10 spend
+            _make_tx(cur_date, "Pret", 10.0),
+        ]
+    )
+    res = build_dashboard_data(
+        df,
+        {"committed_categories": []},
+        {"time_mode": "Financial Year", "selected_period": "All"},
+    )
+    assert res["metrics"]["months_in_period"] == 2
+    assert res["metrics"]["excluded_current_month"] is True
+    assert res["metrics"]["avg_income"] == 3000.0
+    assert res["metrics"]["avg_monthly_spend"] == 500.0
+    # Recent Month Insight compares the latest COMPLETED month (m2: £600) vs prior (m1: £400)
+    assert res["recent_delta"] is not None
+    assert res["recent_delta"]["month"] == m2_ym
+    assert res["recent_delta"]["variable_actual"] == 600.0
+    assert res["recent_delta"]["variable_avg"] == 400.0
+    assert res["recent_delta"]["variable_diff"] == 200.0
+
+
+def test_dashboard_charts_subtract_refunds_for_net_spend():
+    """All dashboard charts and breakdowns must subtract refunds consistently with KPIs."""
+    from backend.analytics import build_dashboard_data
+
+    df = pd.DataFrame(
+        [
+            _make_tx("2025-05-01", "Employer", 2000.0, tx_type="Income", category="Income"),
+            _make_tx("2025-05-05", "Zara", 500.0, tx_type="Expense", category="Shopping"),
+            _make_tx("2025-05-06", "Zara", 500.0, tx_type="Income", category="Shopping"),
+            _make_tx("2025-05-10", "Tesco", 200.0, tx_type="Expense", category="Groceries"),
+            # Net-negative variable category (refund > expense)
+            _make_tx("2025-05-12", "EasyJet", 50.0, tx_type="Expense", category="Holidays"),
+            _make_tx("2025-05-13", "EasyJet", 100.0, tx_type="Income", category="Holidays"),
+        ]
+    )
+    res = build_dashboard_data(
+        df,
+        {"committed_categories": []},
+        {"time_mode": "Calendar Year", "selected_period": "2025"},
+    )
+
+    # Net spend = (500-500) + 200 + (50-100) = 150.0
+    assert res["metrics"]["net_expenses"] == 150.0
+    assert res["metrics"]["avg_monthly_spend"] == 150.0
+
+    # Monthly cashflow chart must reflect net variable spend (150.0), not gross (750.0)
+    assert len(res["charts"]["monthly_cashflow"]) == 1
+    assert res["charts"]["monthly_cashflow"][0]["variable"] == 150.0
+    assert res["charts"]["monthly_cashflow"][0]["total_expense"] == 150.0
+
+    # Cumulative wealth chart must end at 2000 - 150 = 1850.0 (not 2000 - 750 = 1250.0)
+    assert res["charts"]["cumulative_wealth"][-1]["cumulative"] == 1850.0
+
+    # Top categories / merchants / bank-category should exclude fully refunded Zara/Shopping (net 0)
+    top_cat_map = {x["category"]: x["amount"] for x in res["charts"]["top_categories"]}
+    assert "Shopping" not in top_cat_map
+    assert top_cat_map == {"Groceries": 200.0}
+
+    top_merch_map = {x["merchant"]: x["amount"] for x in res["charts"]["top_merchants"]}
+    assert "Zara" not in top_merch_map
+    assert top_merch_map == {"Tesco": 200.0}
+
+    # Cashflow breakdown variable_total matches KPI avg_monthly_spend (150.0) and includes net-negative Holidays
+    assert res["cashflow_breakdown"]["variable_total"] == 150.0
+    var_map = {x["category"]: x["avg_monthly"] for x in res["cashflow_breakdown"]["variable"]}
+    assert var_map["Holidays"] == -50.0
+
+
+def test_dashboard_exclude_categories_filter_is_applied():
+    """exclude_categories filter must remove specified categories from dashboard data."""
+    from backend.analytics import build_dashboard_data
+
+    df = pd.DataFrame(
+        [
+            _make_tx("2025-05-10", "Tesco", 200.0, category="Groceries"),
+            _make_tx("2025-05-11", "Nandos", 50.0, category="Dining Out"),
+        ]
+    )
+    res = build_dashboard_data(
+        df,
+        {"committed_categories": []},
+        {
+            "time_mode": "Calendar Year",
+            "selected_period": "2025",
+            "exclude_categories": ["Dining Out"],
+        },
+    )
+    assert res["metrics"]["net_expenses"] == 200.0
+
+
+def test_category_drilldown_respects_exclude_exceptional_for_normal_categories():
+    """Normal category drilldown honours exclude_exceptional; explicit exceptional category still shows."""
+    from backend.analytics import build_category_drilldown
+
+    df = pd.DataFrame(
+        [
+            _make_tx("2025-05-10", "Amazon", 40.0, category="Shopping", is_exceptional=False),
+            _make_tx("2025-05-11", "Apple Store", 800.0, category="Shopping", is_exceptional=True),
+            _make_tx("2025-05-12", "Builder", 2000.0, category="Renovation", is_exceptional=False),
+        ]
+    )
+    settings = {"committed_categories": [], "exceptional_categories": ["Renovation"]}
+    base_filters = {
+        "time_mode": "Calendar Year",
+        "selected_period": "2025",
+        "exclude_exceptional": True,
+    }
+
+    # Clicking normal category "Shopping" with exclude_exceptional=True excludes the £800 one-off
+    normal = build_category_drilldown(df, settings, base_filters, "Shopping")
+    assert normal["total_expenditure"] == 40.0
+    assert len(normal["transactions"]) == 1
+
+    # Explicitly inspecting with exclude_exceptional=False includes the £800 one-off
+    with_oneoffs = build_category_drilldown(
+        df, settings, {**base_filters, "exclude_exceptional": False}, "Shopping"
+    )
+    assert with_oneoffs["total_expenditure"] == 840.0
+    assert len(with_oneoffs["transactions"]) == 2
+
+    # Clicking an exceptional category ("Renovation") always shows its transactions
+    exc_cat = build_category_drilldown(df, settings, base_filters, "Renovation")
+    assert exc_cat["total_expenditure"] == 2000.0
+
+
+def test_category_creep_excludes_current_incomplete_month():
+    """Category Creep Warnings must compare completed months, ignoring a partial current month."""
+    from backend.analytics import build_intelligence_data
+
+    now = pd.Timestamp.now().normalize()
+    rows = []
+    # 6 baseline completed months at £200/mo, then 3 recent completed months at £450/mo
+    for offset in range(9, 3, -1):
+        dt = (now - pd.DateOffset(months=offset)).replace(day=15).strftime("%Y-%m-%d")
+        rows.append(_make_tx(dt, "Tesco", 200.0, category="Groceries"))
+    for offset in range(3, 0, -1):
+        dt = (now - pd.DateOffset(months=offset)).replace(day=15).strftime("%Y-%m-%d")
+        rows.append(_make_tx(dt, "Tesco", 450.0, category="Groceries"))
+    # Current incomplete month with only £5 spent so far
+    rows.append(
+        _make_tx(now.replace(day=1).strftime("%Y-%m-%d"), "Tesco", 5.0, category="Groceries")
+    )
+
+    intel = build_intelligence_data(pd.DataFrame(rows), {}, horizon="all")
+    creep = intel["category_creep_warnings"]
+    groc_creep = next(c for c in creep if c["category"] == "Groceries")
+    assert groc_creep["baseline_avg_monthly"] == 200.0
+    assert groc_creep["recent_avg_monthly"] == 450.0
