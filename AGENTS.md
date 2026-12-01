@@ -19,12 +19,14 @@
   - Run frontend build/typecheck: `cd frontend && npm run build` (whenever modifying `frontend/`)
   - After every change, run the linter and test commands, verify changes, and explicitly report the results in your response.
 - **Secrets Handling**: Passwords, API keys, and credentials must never be committed to version control. Use environment variables or place them in `.streamlit/secrets.toml` (which is git-ignored).
-- **Core Invariants & Lessons Learned (v0.8.2–v0.8.6)**:
+- **Core Invariants & Lessons Learned (v0.8.2–v0.8.9)**:
   - *Concurrency & Write Locking*: All mutating FastAPI endpoints that read-modify-write CSV/JSON data MUST use `@serialized` or `storage_txn()` to prevent concurrent write clobbering.
   - *Stale-Row Fingerprint Protection*: Because CSV transaction IDs are positional line indices, any update, bulk action, or delete MUST validate row fingerprints (`expect` / `expects`) to reject stale edits (HTTP 409 Conflict) when rows shift.
   - *Zero vs None / Falsey*: `0` is a valid financial quantity (e.g. closed bank account, zero net spend). NEVER use truthiness checks (`if val:`) or `> 0` filters where 0 is a legitimate value.
   - *No Silent Data Loss / Quarantine Policy*: Never silently drop unparseable rows or non-standard dates during data loading, as saving overwrites the file and permanently destroys them. Unparseable rows must be quarantined (`.rejected.csv`) and surfaced to the user.
   - *Financial Direction & Sign Integrity*: Split transactions must inherit their parent's cash-flow sign and direction. NEVER blindly apply `abs()` to transaction amounts.
+  - *Net Spend Consistency*: Dashboard KPIs, Cash Flow Breakdown, and all charts MUST subtract refunds (`Committed Refund` / `Variable Refund`) consistently and keep non-zero net-refunded categories (`!= 0`), never filtering to `Expense`-only rows or `> 0`.
+  - *Completed-Month Averaging*: Multi-month averages, Recent Month Insight, and Category Creep comparisons MUST exclude the current unfinished calendar month when completed months exist, and cap rolling divisors at the actual completed months available.
   - *File Permissions & Backup Safety*: File writes via `atomic_write_bytes` must preserve existing file modes and ownership (avoid forcing `0600`) so external backup crons can read `data/`. Always maintain `.bak` safety copies before modifying databases.
   - *Web Security*: Catch-all SPA or static file routes must use strict `realpath` + `commonpath` containment (`resolve_spa_file`) to prevent path traversal. Disable API documentation (`/docs`, `/redoc`) in production. Use constant-time byte comparisons and rate-limiting lockout on auth endpoints.
 - **Security Risks**: This is a personal finance tracker handling sensitive financial data.
