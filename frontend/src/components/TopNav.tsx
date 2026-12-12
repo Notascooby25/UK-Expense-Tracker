@@ -48,7 +48,7 @@ export const TopNav: React.FC<TopNavProps> = ({
   saveStatusText,
 }) => {
   return (
-    <header className="sticky top-0 z-30 bg-white dark:bg-[#1b262c] border-b border-[#d6dfe5] dark:border-[#32424a]">
+    <header className="sticky top-0 z-30 bg-white/95 dark:bg-[#1b262c]/95 backdrop-blur-md border-b border-[#d6dfe5] dark:border-[#32424a] shadow-sm">
       <div className="max-w-[1400px] mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
         {/* Brand + Personal/Joint Scope Switcher */}
         <div className="flex items-center gap-3">
@@ -71,9 +71,9 @@ export const TopNav: React.FC<TopNavProps> = ({
                   key={item}
                   type="button"
                   onClick={() => onScopeChange(item)}
-                  className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-all ${
                     active
-                      ? 'bg-[#e74c3c] text-white'
+                      ? 'bg-[#e74c3c] text-white shadow-sm'
                       : 'text-[#485b69] dark:text-[#b0bec5] hover:text-[#121a21] dark:hover:text-white'
                   }`}
                 >
@@ -92,10 +92,11 @@ export const TopNav: React.FC<TopNavProps> = ({
               <button
                 key={id}
                 type="button"
+                aria-current={isActive ? 'page' : undefined}
                 onClick={() => onNavigate(id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
                   isActive
-                    ? 'bg-[#263238] dark:bg-[#263238] text-white border border-[#32424a]'
+                    ? 'bg-[#263238] dark:bg-[#263238] text-white border border-[#32424a] shadow-sm'
                     : 'text-[#485b69] dark:text-[#b0bec5] hover:bg-[#eef2f5] dark:hover:bg-[#212f37] hover:text-[#121a21] dark:hover:text-white'
                 }`}
               >

@@ -104,27 +104,27 @@ export const IntelligencePage: React.FC<IntelligencePageProps> = ({
   const standardiseCount = data?.standardisation_suggestions?.length || 0;
 
   return (
-    <div className="space-y-6 pb-20">
+    <div className="space-y-6 pb-20 animate-page-enter">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-100 flex items-center gap-3">
+          <h1 className="text-2xl font-bold tracking-tight text-[#121a21] dark:text-slate-100 flex items-center gap-3">
             <span className="flex items-center gap-2">
-              <Sparkles className="w-6 h-6 text-cyan-400" />
+              <Sparkles className="w-6 h-6 text-cyan-600 dark:text-cyan-400" />
               <span>Spend Intelligence & Rescuer</span>
             </span>
-            <span className="text-xs px-2.5 py-0.5 rounded-full font-medium bg-cyan-900/40 text-cyan-300 border border-cyan-700/50">
+            <span className="text-xs px-2.5 py-0.5 rounded-full font-medium bg-cyan-500/10 dark:bg-cyan-900/40 text-cyan-700 dark:text-cyan-300 border border-cyan-500/30 dark:border-cyan-700/50">
               {scope}
             </span>
           </h1>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <p className="text-xs text-[#485b69] dark:text-slate-400 mt-0.5">
             Automated spending helper: detect out-of-character one-off spikes, rescue monthly cashflow from lifestyle leaks, and catch category creep.
           </p>
         </div>
 
         <div className="flex items-center gap-3">
           {actionStatus && (
-            <div className="flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-emerald-400 bg-emerald-950/40 border border-emerald-800/60 rounded-md">
+            <div className="flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 dark:bg-emerald-950/40 border border-emerald-500/30 dark:border-emerald-800/60 rounded-md">
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>{actionStatus}</span>
             </div>
@@ -133,9 +133,9 @@ export const IntelligencePage: React.FC<IntelligencePageProps> = ({
           <button
             onClick={loadIntelligence}
             disabled={loading}
-            className="flex items-center gap-2 px-3 py-2 text-xs font-medium rounded-lg bg-[#1b262c] hover:bg-slate-700/60 text-slate-200 border border-slate-700/50 transition-colors disabled:opacity-50"
+            className="flex items-center gap-2 px-3 py-2 text-xs font-medium rounded-lg bg-white dark:bg-[#1b262c] hover:bg-[#eef2f5] dark:hover:bg-slate-700/60 text-[#121a21] dark:text-slate-200 border border-[#d6dfe5] dark:border-slate-700/50 shadow-sm transition-colors disabled:opacity-50"
           >
-            <RefreshCw className={`w-3.5 h-3.5 text-cyan-400 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 ${loading ? 'animate-spin' : ''}`} />
             <span>Re-scan Ledger</span>
           </button>
         </div>

@@ -312,26 +312,26 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   };
 
   return (
-    <div className="space-y-6 pb-20">
+    <div className="space-y-6 pb-20 animate-page-enter">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-100 flex items-center gap-3">
+          <h1 className="text-2xl font-bold tracking-tight text-[#121a21] dark:text-slate-100 flex items-center gap-3">
             <span className="flex items-center gap-2">
-              <Settings className="w-6 h-6 text-cyan-400" />
+              <Settings className="w-6 h-6 text-cyan-600 dark:text-cyan-400" />
               <span>Settings & Rules Engine</span>
             </span>
-            <span className="text-xs px-2.5 py-0.5 rounded-full font-medium bg-cyan-900/40 text-cyan-300 border border-cyan-700/50">
+            <span className="text-xs px-2.5 py-0.5 rounded-full font-medium bg-cyan-500/10 dark:bg-cyan-900/40 text-cyan-700 dark:text-cyan-300 border border-cyan-500/30 dark:border-cyan-700/50">
               {scope}
             </span>
           </h1>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <p className="text-xs text-[#485b69] dark:text-slate-400 mt-0.5">
             Configure automated categorisation rules, fixed commitment criteria, and integrations.
           </p>
         </div>
 
         {saveStatus && (
-          <div className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-emerald-400 bg-emerald-950/40 border border-emerald-800/60 rounded-md">
+          <div className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 dark:bg-emerald-950/40 border border-emerald-500/30 dark:border-emerald-800/60 rounded-md">
             <CheckCircle2 className="w-3.5 h-3.5" />
             <span>{saveStatus}</span>
           </div>
@@ -346,13 +346,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       )}
 
       {/* Navigation Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-700/60 pb-px">
+      <div className="flex items-center gap-2 border-b border-[#d6dfe5] dark:border-slate-700/60 pb-px">
         <button
           onClick={() => setActiveTab('rules')}
           className={`flex items-center gap-2 px-4 py-2.5 text-xs font-medium border-b-2 transition-colors ${
             activeTab === 'rules'
-              ? 'border-cyan-400 text-cyan-300 bg-cyan-950/20'
-              : 'border-transparent text-slate-400 hover:text-slate-200'
+              ? 'border-cyan-500 dark:border-cyan-400 text-cyan-700 dark:text-cyan-300 bg-cyan-500/10 dark:bg-cyan-950/20'
+              : 'border-transparent text-[#485b69] dark:text-slate-400 hover:text-[#121a21] dark:hover:text-slate-200'
           }`}
         >
           <Sliders className="w-3.5 h-3.5" />
