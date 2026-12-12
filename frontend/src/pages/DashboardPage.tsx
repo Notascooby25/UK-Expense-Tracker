@@ -523,7 +523,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const newDiscretionary = hypotheticalSalary - metrics.avg_baseline;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 animate-page-enter">
       {/* Dashboard Network/Server Error Notice */}
       {dashboardError && (
         <div className="p-3 bg-red-950/40 border border-red-800/60 rounded-lg flex items-center justify-between gap-2 text-xs text-red-300">
@@ -542,7 +542,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       )}
 
       {/* 1. Compact Filter Bar */}
-      <section className="bg-white dark:bg-[#1b262c] border border-[#d6dfe5] dark:border-[#32424a] rounded-lg p-3.5">
+      <section className="bg-white dark:bg-[#1b262c] border border-[#d6dfe5] dark:border-[#32424a] rounded-xl p-3.5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             {/* Time Mode */}
@@ -564,9 +564,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       setSelectedMonths([]);
                     }
                   }}
-                  className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-all ${
                     timeMode === m
-                      ? 'bg-[#e74c3c] text-white'
+                      ? 'bg-[#e74c3c] text-white shadow-sm'
                       : 'text-[#485b69] dark:text-[#b0bec5] hover:text-[#121a21] dark:hover:text-white'
                   }`}
                 >

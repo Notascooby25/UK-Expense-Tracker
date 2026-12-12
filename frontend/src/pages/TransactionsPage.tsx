@@ -578,24 +578,24 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
   const totalPages = Math.max(1, Math.ceil(totalRows / pageSize));
 
   return (
-    <div className="space-y-6 pb-24">
+    <div className="space-y-6 pb-24 animate-page-enter">
       {/* Top Header & Save Status */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-100 flex items-center gap-3">
+          <h1 className="text-2xl font-bold tracking-tight text-[#121a21] dark:text-slate-100 flex items-center gap-3">
             <span>Transactions</span>
-            <span className="text-xs px-2.5 py-0.5 rounded-full font-medium bg-cyan-900/40 text-cyan-300 border border-cyan-700/50">
+            <span className="text-xs px-2.5 py-0.5 rounded-full font-medium bg-cyan-500/10 dark:bg-cyan-900/40 text-cyan-700 dark:text-cyan-300 border border-cyan-500/30 dark:border-cyan-700/50">
               {scope}
             </span>
           </h1>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <p className="text-xs text-[#485b69] dark:text-slate-400 mt-0.5">
             View, filter, edit, and export your entire ledger with immediate auto-save.
           </p>
         </div>
 
         <div className="flex items-center gap-3">
           {saveStatus && (
-            <div className="flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-emerald-400 bg-emerald-950/40 border border-emerald-800/60 rounded-md">
+            <div className="flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 dark:bg-emerald-950/40 border border-emerald-500/30 dark:border-emerald-800/60 rounded-md">
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>{saveStatus}</span>
             </div>
@@ -605,16 +605,16 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
             href={exportUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex items-center gap-2 px-3 py-2 text-xs font-medium rounded-lg bg-[#1b262c] hover:bg-slate-700/60 text-slate-200 border border-slate-700/50 transition-colors"
+            className="flex items-center gap-2 px-3 py-2 text-xs font-medium rounded-lg bg-white dark:bg-[#1b262c] hover:bg-[#eef2f5] dark:hover:bg-slate-700/60 text-[#121a21] dark:text-slate-200 border border-[#d6dfe5] dark:border-slate-700/50 shadow-sm transition-colors"
           >
-            <Download className="w-4 h-4 text-cyan-400" />
+            <Download className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
             <span>Export CSV</span>
           </a>
 
           <button
             onClick={loadTransactions}
             disabled={loading}
-            className="p-2 rounded-lg bg-[#1b262c] hover:bg-slate-700/60 text-slate-300 border border-slate-700/50 transition-colors disabled:opacity-50"
+            className="p-2 rounded-lg bg-white dark:bg-[#1b262c] hover:bg-[#eef2f5] dark:hover:bg-slate-700/60 text-[#485b69] dark:text-slate-300 border border-[#d6dfe5] dark:border-slate-700/50 shadow-sm transition-colors disabled:opacity-50"
             title="Refresh Data"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
@@ -623,16 +623,16 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
       </div>
 
       {/* Filter Toolbar Card */}
-      <div className="bg-[#1b262c] border border-slate-700/50 rounded-lg p-4 space-y-4">
+      <div className="bg-white dark:bg-[#1b262c] border border-[#d6dfe5] dark:border-slate-700/50 rounded-xl p-4 space-y-4 shadow-sm">
         {/* Preset Selector & Management */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-700/40">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#d6dfe5] dark:border-slate-700/40">
           <div className="flex items-center gap-2 flex-wrap">
-            <Filter className="w-4 h-4 text-cyan-400" />
-            <span className="text-xs font-medium text-slate-300">Filter Presets:</span>
+            <Filter className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
+            <span className="text-xs font-medium text-[#485b69] dark:text-slate-300">Filter Presets:</span>
             <select
               value={selectedPresetName}
               onChange={(e) => handleSelectPreset(e.target.value)}
-              className="px-2.5 py-1.5 text-xs bg-[#263238] border border-slate-700 rounded-md text-slate-200 focus:outline-none focus:border-cyan-500"
+              className="px-2.5 py-1.5 text-xs bg-[#eef2f5] dark:bg-[#263238] border border-[#d6dfe5] dark:border-slate-700 rounded-md text-[#121a21] dark:text-slate-200 focus:outline-none focus:border-cyan-500 transition-colors"
             >
               <option value="">-- Select Saved Preset --</option>
               {Object.keys(savedFilters).map((name) => (

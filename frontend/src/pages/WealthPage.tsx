@@ -506,37 +506,37 @@ export const WealthPage: React.FC<WealthPageProps> = ({ scope }) => {
   );
 
   return (
-    <div className="space-y-6 pb-20">
+    <div className="space-y-6 pb-20 animate-page-enter">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-100 flex items-center gap-3">
+          <h1 className="text-2xl font-bold tracking-tight text-[#121a21] dark:text-slate-100 flex items-center gap-3">
             <span className="flex items-center gap-2">
-              <Wallet className="w-6 h-6 text-emerald-400" />
+              <Wallet className="w-6 h-6 text-emerald-600 dark:text-emerald-400" />
               <span>Wealth & Net Worth</span>
             </span>
-            <span className="text-xs px-2.5 py-0.5 rounded-full font-medium bg-cyan-900/40 text-cyan-300 border border-cyan-700/50">
+            <span className="text-xs px-2.5 py-0.5 rounded-full font-medium bg-cyan-500/10 dark:bg-cyan-900/40 text-cyan-700 dark:text-cyan-300 border border-cyan-500/30 dark:border-cyan-700/50">
               {scope}
             </span>
           </h1>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <p className="text-xs text-[#485b69] dark:text-slate-400 mt-0.5">
             Track historical account balances, investment holdings, and monitor internal wealth transfers.
           </p>
         </div>
 
         <div className="flex items-center gap-3">
           {statusMsg && (
-            <div className="flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-emerald-400 bg-emerald-950/40 border border-emerald-800/60 rounded-md">
+            <div className="flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 dark:bg-emerald-950/40 border border-emerald-500/30 dark:border-emerald-800/60 rounded-md">
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>{statusMsg}</span>
             </div>
           )}
 
-          <div className="flex items-center gap-2 bg-[#1b262c] border border-slate-700/50 rounded-lg p-1">
+          <div className="flex items-center gap-2 bg-white dark:bg-[#1b262c] border border-[#d6dfe5] dark:border-slate-700/50 rounded-lg p-1 shadow-sm">
             <select
               value={timeframe}
               onChange={(e) => setTimeframe(e.target.value)}
-              className="px-2 py-1 text-xs bg-[#263238] border border-slate-700 rounded text-slate-200 focus:outline-none"
+              className="px-2 py-1 text-xs bg-[#eef2f5] dark:bg-[#263238] border border-[#d6dfe5] dark:border-slate-700 rounded text-[#121a21] dark:text-slate-200 focus:outline-none transition-colors"
             >
               <option value="All Time">All Time</option>
               <option value="1 Year">Past 1 Year</option>
@@ -546,7 +546,7 @@ export const WealthPage: React.FC<WealthPageProps> = ({ scope }) => {
             <button
               onClick={loadWealth}
               disabled={loading}
-              className="p-1.5 rounded hover:bg-slate-700/60 text-slate-300 transition-colors disabled:opacity-50"
+              className="p-1.5 rounded hover:bg-[#eef2f5] dark:hover:bg-slate-700/60 text-[#485b69] dark:text-slate-300 transition-colors disabled:opacity-50"
               title="Refresh Wealth Data"
             >
               <RefreshCw className={`w-3.5 h-3.5 text-cyan-400 ${loading ? 'animate-spin' : ''}`} />

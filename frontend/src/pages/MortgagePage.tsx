@@ -317,7 +317,7 @@ export const MortgagePage: React.FC<MortgagePageProps> = ({ scope }) => {
   }
 
   return (
-    <div className="max-w-[1400px] mx-auto px-4 py-6 space-y-6">
+    <div className="max-w-[1400px] mx-auto px-4 py-6 space-y-6 animate-page-enter">
       {/* Toast Notification */}
       {toastMsg && (
         <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2 bg-[#121a21] text-white px-4 py-2.5 rounded-lg shadow-lg text-sm border border-gray-700 animate-fade-in">
@@ -351,7 +351,7 @@ export const MortgagePage: React.FC<MortgagePageProps> = ({ scope }) => {
                 setFormFromProfile(data.profile!);
                 setShowProfileModal(true);
               }}
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium border border-[#d6dfe5] dark:border-[#32424a] bg-white dark:bg-[#1b262c] text-[#121a21] dark:text-white hover:bg-gray-50 dark:hover:bg-[#263238] transition-colors"
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium border border-[#d6dfe5] dark:border-[#32424a] bg-white dark:bg-[#1b262c] text-[#121a21] dark:text-white hover:bg-gray-50 dark:hover:bg-[#263238] shadow-sm transition-colors"
             >
               <Edit3 className="w-4 h-4 text-gray-500" />
               Edit Mortgage Details
