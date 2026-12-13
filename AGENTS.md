@@ -32,7 +32,7 @@
   - *Unauthorized Access*: Do not bypass or weaken FastAPI or Streamlit authentication checks.
   - *XSS (Cross-Site Scripting)*: Validate and sanitize any user-provided transaction data before displaying it.
 - **Review Requirement**: You must run the `differential-review` skill before any changes are committed.
-- **How to work here**: Follow the shared `safe-change` skill for every change. Commit and push to a working branch, never to `main`; the owner merges, or gives the go-ahead for that specific merge. Bump the version and changelog once per release, just before the go-ahead.
+- **How to work here**: Follow the shared `safe-change` skill for every change. Commit and push to a working branch, never to `main`; the owner merges, or gives the go-ahead for that specific merge. Always bump the version (even a `.1` patch bump) and add a short changelog entry in `backend/changelog.py` (and `frontend/package.json`) for every release, no matter how small, just before the go-ahead.
 - **Preview**: `scripts/preview.sh up` runs a private copy of the branch with a copy of live data (`--phone` opens it to home Wi-Fi); `scripts/preview.sh down` stops it and deletes the copy.
 - **Public repo**: never commit real figures, IP addresses, hostnames, account IDs, secrets or unfixed weaknesses, including as examples in docs.
 - **Do Not Edit**: Never manually edit `.git/`, `venv/`, `__pycache__/`, or the local runtime data files in `data/` (like `expense_database.csv`, `settings.json`, and `saved_filters.json`).

@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { api } from './api';
 import {
   AccountScope,
   AppSettings,
+  AppVersionInfo,
   BootstrapPayload,
   ChangelogEntry,
   FilterPreset,
@@ -12,6 +13,7 @@ import {
 import { LoginScreen } from './components/LoginScreen';
 import { TopNav } from './components/TopNav';
 import { AppFooter } from './components/AppFooter';
+import { UpdateBanner } from './components/UpdateBanner';
 import { AddSyncModal } from './components/AddSyncModal';
 import { DashboardPage } from './pages/DashboardPage';
 import { TransactionsPage } from './pages/TransactionsPage';
@@ -27,8 +29,12 @@ export const App: React.FC = () => {
   const [authenticated, setAuthenticated] = useState(false);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [requireSecrets, setRequireSecrets] = useState(false);
-  const [appVersion, setAppVersion] = useState<string>('0.7.0');
+  const [appVersion, setAppVersion] = useState<string>('0.8.9');
   const [changelog, setChangelog] = useState<ChangelogEntry[]>([]);
+  const initialBuildRef = useRef<{ version: string; buildId: string } | null>(null);
+  const lastVersionCheckRef = useRef<number>(0);
+  const [updateAvailable, setUpdateAvailable] = useState<AppVersionInfo | null>(null);
+  const [dismissedBuildId, setDismissedBuildId] = useState<string | null>(null);
 
   // Scope & Theme state
   const [scope, setScope] = useState<AccountScope>(() => {
@@ -91,6 +97,12 @@ export const App: React.FC = () => {
         setRequireSecrets(res.require_auth_secrets);
         if (res.version) setAppVersion(res.version);
         if (res.changelog) setChangelog(res.changelog);
+        if (res.version && !initialBuildRef.current) {
+          initialBuildRef.current = {
+            version: res.version,
+            buildId: res.build_id || res.version,
+          };
+        }
       } catch (err: unknown) {
         console.error('Failed to check auth status:', err);
       } finally {
@@ -98,6 +110,49 @@ export const App: React.FC = () => {
       }
     }
     checkAuth();
+  }, []);
+
+  // Poll /api/version periodically and on tab focus to detect newly deployed images
+  useEffect(() => {
+    const checkForUpdate = async (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastVersionCheckRef.current < 10_000) return;
+      lastVersionCheckRef.current = now;
+      try {
+        const info = await api.getVersion();
+        if (!initialBuildRef.current) {
+          initialBuildRef.current = {
+            version: info.version,
+            buildId: info.build_id || info.version,
+          };
+          return;
+        }
+        const initial = initialBuildRef.current;
+        if (info.build_id !== initial.buildId || info.version !== initial.version) {
+          setUpdateAvailable(info);
+        }
+      } catch {
+        // Ignore transient network errors while container is restarting
+      }
+    };
+
+    const intervalId = window.setInterval(() => checkForUpdate(true), 60_000);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void checkForUpdate(false);
+      }
+    };
+    const handleFocus = () => {
+      void checkForUpdate(false);
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', handleFocus);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', handleFocus);
+    };
   }, []);
 
   // Fetch Bootstrap Data
@@ -110,6 +165,12 @@ export const App: React.FC = () => {
       setBootstrapData(data);
       if (data.version) setAppVersion(data.version);
       if (data.changelog) setChangelog(data.changelog);
+      if (data.version && !initialBuildRef.current) {
+        initialBuildRef.current = {
+          version: data.version,
+          buildId: data.build_id || data.version,
+        };
+      }
     } catch (err: unknown) {
       setBootstrapError(err instanceof Error ? err.message : 'Failed to bootstrap application');
     } finally {
@@ -175,10 +236,21 @@ export const App: React.FC = () => {
     );
   }
 
+  const showUpdateBanner =
+    updateAvailable !== null && updateAvailable.build_id !== dismissedBuildId;
+
   // Not authenticated -> show login screen
   if (!authenticated) {
     return (
       <div className="min-h-screen flex flex-col bg-[#f4f6f8] dark:bg-[#263238]">
+        {showUpdateBanner && updateAvailable && (
+          <UpdateBanner
+            currentVersion={appVersion}
+            updateInfo={updateAvailable}
+            onUpdate={() => window.location.reload()}
+            onDismiss={() => setDismissedBuildId(updateAvailable.build_id)}
+          />
+        )}
         <LoginScreen
           notice={authNotice}
           requireSecrets={requireSecrets}
@@ -193,6 +265,15 @@ export const App: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-[#f4f6f8] dark:bg-[#263238] text-[#121a21] dark:text-[#f8fafc] flex flex-col font-sans transition-colors duration-200">
+      {showUpdateBanner && updateAvailable && (
+        <UpdateBanner
+          currentVersion={appVersion}
+          updateInfo={updateAvailable}
+          onUpdate={() => window.location.reload()}
+          onDismiss={() => setDismissedBuildId(updateAvailable.build_id)}
+        />
+      )}
+
       {/* Persistent Top Navigation Bar */}
       <TopNav
         scope={scope}

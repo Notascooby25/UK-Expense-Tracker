@@ -1,6 +1,7 @@
 import {
   AccountScope,
   AppSettings,
+  AppVersionInfo,
   BootstrapPayload,
   CategoryDrilldownPayload,
   ChangelogEntry,
@@ -72,8 +73,13 @@ export const api = {
       notice: string | null;
       require_auth_secrets: boolean;
       version: string;
+      build_id?: string;
       changelog?: ChangelogEntry[];
     }>('/api/auth/status');
+  },
+
+  getVersion() {
+    return requestJson<AppVersionInfo>('/api/version', { cache: 'no-store' });
   },
 
   login(username: string, password: string, remember_me: boolean) {
