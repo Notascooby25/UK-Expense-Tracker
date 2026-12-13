@@ -2,11 +2,44 @@
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
-APP_VERSION = "0.8.9"
+APP_VERSION = "0.8.10"
+
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_BUILD_ID_FILE = os.path.join(_REPO_ROOT, ".build_id")
+
+
+def get_build_id() -> str:
+    """Return a unique identifier for the running image/build.
+
+    Uses EXPENSE_TRACKER_BUILD_ID if set, then /app/.build_id (stamped at Docker
+    build time), falling back to APP_VERSION for local/test runs.
+    """
+    env_id = os.getenv("EXPENSE_TRACKER_BUILD_ID", "").strip()
+    if env_id:
+        return env_id
+    try:
+        with open(_BUILD_ID_FILE, encoding="utf-8") as fh:
+            file_id = fh.read().strip()
+            if file_id:
+                return file_id
+    except OSError:
+        pass
+    return APP_VERSION
+
 
 CHANGELOG: list[dict[str, Any]] = [
+    {
+        "version": "0.8.10",
+        "date": "13 Dec 2026",
+        "title": "Top Update Bar for New Deployments",
+        "changes": [
+            "Added an automatic update bar at the top of the app whenever a new container image is deployed—even if there is no new changelog entry—so you can click Update to refresh right away instead of staying on a stale tab.",
+            "Every Docker web image now stamps a unique build ID and disables caching on index.html so clicking Update always loads the latest version.",
+        ],
+    },
     {
         "version": "0.8.9",
         "date": "01 Dec 2026",

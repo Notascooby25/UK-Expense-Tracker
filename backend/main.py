@@ -43,7 +43,7 @@ from backend.auth import (
     require_auth,
     verify_session_token,
 )
-from backend.changelog import APP_VERSION, CHANGELOG
+from backend.changelog import APP_VERSION, CHANGELOG, get_build_id
 from backend.gsheets import fetch_google_sheet_dataframe
 from backend.storage import (
     ACCOUNT_SCOPES,
@@ -438,7 +438,19 @@ def auth_status(request: Request) -> dict[str, Any]:
         "notice": notice,
         "require_auth_secrets": is_auth_secrets_required(),
         "version": APP_VERSION,
+        "build_id": get_build_id(),
         "changelog": CHANGELOG,
+    }
+
+
+@app.get("/api/version")
+def get_version(response: Response) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "no-store"
+    latest = CHANGELOG[0] if CHANGELOG else None
+    return {
+        "version": APP_VERSION,
+        "build_id": get_build_id(),
+        "latest_title": latest["title"] if latest else None,
     }
 
 
@@ -507,6 +519,7 @@ def get_bootstrap(
         "scope": norm_scope,
         "scopes": ACCOUNT_SCOPES,
         "version": APP_VERSION,
+        "build_id": get_build_id(),
         "changelog": CHANGELOG,
         "total_transactions": int(len(df)),
         "master_categories": get_master_categories(df, settings),
@@ -1439,4 +1452,9 @@ def serve_spa(full_path: str):
     )
     if served is None:
         raise HTTPException(status_code=404, detail="Frontend not built")
-    return FileResponse(served)
+    headers = (
+        {"Cache-Control": "no-cache, no-store, must-revalidate"}
+        if os.path.basename(served) == "index.html"
+        else None
+    )
+    return FileResponse(served, headers=headers)

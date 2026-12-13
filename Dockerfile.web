@@ -29,6 +29,9 @@ COPY backend/ ./backend/
 # Copy built frontend static assets
 COPY --from=frontend-builder /app/frontend/dist ./frontend/dist
 
+# Stamp a unique build ID so the frontend detects new images even without a version bump
+RUN date -u +%Y%m%dT%H%M%SZ > /app/.build_id
+
 ENV EXPENSE_TRACKER_DATA_DIR=/app/data
 ENV EXPENSE_TRACKER_ENV=production
 

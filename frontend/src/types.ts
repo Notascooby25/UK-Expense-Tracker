@@ -61,10 +61,17 @@ export interface ChangelogEntry {
   changes: string[];
 }
 
+export interface AppVersionInfo {
+  version: string;
+  build_id: string;
+  latest_title?: string | null;
+}
+
 export interface BootstrapPayload {
   scope: AccountScope;
   scopes: AccountScope[];
   version: string;
+  build_id?: string;
   changelog?: ChangelogEntry[];
   total_transactions: number;
   master_categories: string[];
