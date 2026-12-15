@@ -798,3 +798,244 @@ def test_intelligence_actions_and_patch_one_off(api_env):
     st_res = client.get("/api/bootstrap?scope=Personal")
     assert st_res.status_code == 200
     assert sig in st_res.json()["settings"].get("ignore_exceptional_candidates", [])
+
+
+def test_intelligence_frontend_action_names_and_merchant_scoped_standardisation(api_env):
+    """Verify Intelligence buttons' canonical and alias actions plus merchant-scoped standardisation."""
+    client = TestClient(app)
+    client.post(
+        "/api/auth/login",
+        json={"username": "admin", "password": DUMMY_CRED, "remember_me": False},
+    )
+
+    # Add a second non-Monzo merchant sharing the same non-Monzo category ("Grocerys")
+    r_add = client.post(
+        "/api/transactions?scope=Personal",
+        json={
+            "Date": "2026-02-23",
+            "Name": "Corner Shop",
+            "Amount": 5.50,
+            "Transaction_Type": "Expense",
+            "Bank": "HSBC",
+            "Category": "Grocerys",
+            "Notes": "",
+            "Is_Subscription": False,
+        },
+    )
+    assert r_add.status_code == 200
+
+    # Seed ignored recurring merchants to test both restore action names
+    current_settings = load_settings("Personal")
+    current_settings["ignore_recurring"] = ["Council Tax", "Spotify"]
+    save_settings("Personal", current_settings)
+
+    # 1. Restore ignored recurring merchant (both frontend alias and canonical name)
+    r_restore_alias = client.post(
+        "/api/intelligence/action?scope=Personal",
+        json={"action": "restore_ignored_recurring", "merchant": "Council Tax"},
+    )
+    assert r_restore_alias.status_code == 200
+    assert "Council Tax" not in r_restore_alias.json()["intelligence"]["ignored_recurring"]
+    assert "Spotify" in r_restore_alias.json()["intelligence"]["ignored_recurring"]
+
+    r_restore_canon = client.post(
+        "/api/intelligence/action?scope=Personal",
+        json={"action": "restore_recurring", "merchant": "Spotify"},
+    )
+    assert r_restore_canon.status_code == 200
+    assert "Spotify" not in r_restore_canon.json()["intelligence"]["ignored_recurring"]
+
+    # 2. Flag all subscriptions (both frontend alias and canonical name)
+    r_flag_alias = client.post(
+        "/api/intelligence/action?scope=Personal",
+        json={"action": "flag_subscriptions_all", "merchants": ["Netflix"]},
+    )
+    assert r_flag_alias.status_code == 200
+    tx_rows = client.get("/api/transactions?scope=Personal&search=Netflix").json()["rows"]
+    assert tx_rows[0]["Is_Subscription"] is True
+
+    # 3. Standardisation scoped to clicked merchant leaves Corner Shop untouched
+    r_std_alias = client.post(
+        "/api/intelligence/action?scope=Personal",
+        json={
+            "action": "standardise_category",
+            "merchant": "Netflix",
+            "from_category": "Grocerys",
+            "to_category": "Groceries",
+        },
+    )
+    assert r_std_alias.status_code == 200
+    netflix_rows = client.get("/api/transactions?scope=Personal&search=Netflix").json()["rows"]
+    corner_rows = client.get("/api/transactions?scope=Personal&search=Corner%20Shop").json()["rows"]
+    assert netflix_rows[0]["Category"] == "Groceries"
+    assert corner_rows[0]["Category"] == "Grocerys"
+
+    # 4. Mute suggestion hides Corner Shop from future suggestions
+    r_mute = client.post(
+        "/api/intelligence/action?scope=Personal",
+        json={"action": "mute_suggestion", "merchant": "Corner Shop"},
+    )
+    assert r_mute.status_code == 200
+    muted_suggestions = r_mute.json()["intelligence"]["standardisation_suggestions"]
+    assert not any(s["Merchant"] == "Corner Shop" for s in muted_suggestions)
+
+
+def test_self_assessment_summary_signed_export_and_subscription_filter(api_env):
+    """Verify filtered totals summary, signed Net_Expense CSV, summary CSV export, and subscription filter."""
+    import io
+
+    client = TestClient(app)
+    client.post(
+        "/api/auth/login",
+        json={"username": "admin", "password": DUMMY_CRED, "remember_me": False},
+    )
+
+    # Add transactions in 2025-2026:
+    # - Software (subscription expense £20, partial refund £5 -> net £15)
+    # - Equipment (expense £50, full refund £50 -> net £0.00)
+    rows_to_add = [
+        {
+            "Date": "2026-01-10",
+            "Name": "JetBrains",
+            "Amount": 20.00,
+            "Transaction_Type": "Expense",
+            "Bank": "Monzo",
+            "Category": "Software",
+            "Notes": "IDE",
+            "Is_Subscription": True,
+        },
+        {
+            "Date": "2026-01-12",
+            "Name": "JetBrains Refund",
+            "Amount": 5.00,
+            "Transaction_Type": "Income",
+            "Bank": "Monzo",
+            "Category": "Software",
+            "Notes": "Partial refund",
+            "Is_Subscription": False,
+        },
+        {
+            "Date": "2026-02-01",
+            "Name": "Monitor Co",
+            "Amount": 50.00,
+            "Transaction_Type": "Expense",
+            "Bank": "Monzo",
+            "Category": "Equipment",
+            "Notes": "Returned",
+            "Is_Subscription": False,
+        },
+        {
+            "Date": "2026-02-03",
+            "Name": "Monitor Co",
+            "Amount": 50.00,
+            "Transaction_Type": "Income",
+            "Bank": "Monzo",
+            "Category": "Equipment",
+            "Notes": "Full refund",
+            "Is_Subscription": False,
+        },
+    ]
+    for item in rows_to_add:
+        assert client.post("/api/transactions?scope=Personal", json=item).status_code == 200
+
+    # 1. Filtered GET /api/transactions returns overall and per-category summary across ALL matching rows
+    r_tx = client.get(
+        "/api/transactions?scope=Personal&financial_year=2025-2026"
+        "&categories=Software&categories=Equipment&limit=1&offset=0"
+    )
+    assert r_tx.status_code == 200
+    tx_body = r_tx.json()
+    assert tx_body["total"] == 4
+    assert len(tx_body["rows"]) == 1  # paginated, yet summary covers all 4 rows
+    summary = tx_body["summary"]
+    assert summary["expense_total"] == 70.00
+    assert summary["income_total"] == 55.00
+    assert summary["net_expense"] == 15.00
+    by_cat = {c["category"]: c for c in summary["by_category"]}
+    assert by_cat["Software"] == {
+        "category": "Software",
+        "count": 2,
+        "expenses": 20.00,
+        "income_or_refunds": 5.00,
+        "net_expense": 15.00,
+        "net_income": -15.00,
+    }
+    assert by_cat["Equipment"] == {
+        "category": "Equipment",
+        "count": 2,
+        "expenses": 50.00,
+        "income_or_refunds": 50.00,
+        "net_expense": 0.00,
+        "net_income": 0.00,
+    }
+
+    # 2. Line-item export appends signed Net_Expense while preserving first 10 columns
+    r_exp = client.get(
+        "/api/transactions/export?scope=Personal&financial_year=2025-2026"
+        "&categories=Software&categories=Equipment"
+    )
+    assert r_exp.status_code == 200
+    exp_df = pd.read_csv(io.StringIO(r_exp.text))
+    assert list(exp_df.columns)[-1] == "Net_Expense"
+    assert round(float(exp_df["Net_Expense"].sum()), 2) == 15.00
+    jb_refund = exp_df[exp_df["Name"] == "JetBrains Refund"].iloc[0]
+    assert float(jb_refund["Net_Expense"]) == -5.00
+
+    # 3. Category Summary CSV export includes per-category totals + final TOTAL row
+    r_sum = client.get(
+        "/api/transactions/export-summary?scope=Personal&financial_year=2025-2026"
+        "&categories=Software&categories=Equipment"
+    )
+    assert r_sum.status_code == 200
+    assert "self_assessment_summary.csv" in r_sum.headers.get("content-disposition", "")
+    sum_df = pd.read_csv(io.StringIO(r_sum.text))
+    assert list(sum_df.columns) == [
+        "Category",
+        "Transactions",
+        "Expenses_GBP",
+        "Income_Refunds_GBP",
+        "Net_Expense_GBP",
+        "Net_Income_GBP",
+    ]
+    assert list(sum_df["Category"])[-1] == "TOTAL"
+    total_row = sum_df.iloc[-1]
+    assert int(total_row["Transactions"]) == 4
+    assert float(total_row["Expenses_GBP"]) == 70.00
+    assert float(total_row["Income_Refunds_GBP"]) == 55.00
+    assert float(total_row["Net_Expense_GBP"]) == 15.00
+
+    # 4. is_subscription filtering across list, export, export-summary, and preset persistence
+    r_sub_only = client.get("/api/transactions?scope=Personal&is_subscription=true")
+    assert r_sub_only.status_code == 200
+    assert r_sub_only.json()["total"] == 1
+    assert r_sub_only.json()["rows"][0]["Name"] == "JetBrains"
+
+    r_non_sub = client.get(
+        "/api/transactions?scope=Personal&is_subscription=false&search=JetBrains"
+    )
+    assert r_non_sub.status_code == 200
+    assert r_non_sub.json()["total"] == 1
+    assert r_non_sub.json()["rows"][0]["Name"] == "JetBrains Refund"
+
+    r_sub_exp = client.get("/api/transactions/export?scope=Personal&is_subscription=true")
+    assert "JetBrains" in r_sub_exp.text
+    assert "Monitor Co" not in r_sub_exp.text
+
+    r_sub_sum = client.get("/api/transactions/export-summary?scope=Personal&is_subscription=true")
+    sub_sum_df = pd.read_csv(io.StringIO(r_sub_sum.text))
+    assert list(sub_sum_df["Category"]) == ["Software", "TOTAL"]
+    assert float(sub_sum_df.iloc[-1]["Net_Expense_GBP"]) == 20.00
+
+    preset_res = client.put(
+        "/api/filters?scope=Personal",
+        json={
+            "Active Subs": {
+                "type": "Expense",
+                "is_subscription": True,
+                "fy": "All",
+                "cats": [],
+            }
+        },
+    )
+    assert preset_res.status_code == 200
+    assert preset_res.json()["saved_filters"]["Active Subs"]["is_subscription"] is True

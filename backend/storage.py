@@ -172,6 +172,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "custom_banks": [],
     "committed_categories": [],
     "exceptional_categories": [],
+    "true_income_categories": list(TRUE_INCOME_CATEGORIES),
     "discretionary_leak_taxonomies": DEFAULT_DISCRETIONARY_TAXONOMIES,
     "committed_presets": {},
     "auto_rules": [],
@@ -372,6 +373,17 @@ def with_default_settings(settings: dict[str, Any] | None, scope: str) -> dict[s
             merged[list_key] = []
     if not isinstance(merged.get("committed_presets"), dict):
         merged["committed_presets"] = {}
+    if not isinstance(merged.get("true_income_categories"), list):
+        merged["true_income_categories"] = list(TRUE_INCOME_CATEGORIES)
+    else:
+        seen_inc: set[str] = set()
+        cleaned_inc: list[str] = []
+        for cat in merged["true_income_categories"]:
+            cat_str = clean_string(cat)
+            if cat_str and cat_str not in seen_inc:
+                seen_inc.add(cat_str)
+                cleaned_inc.append(cat_str)
+        merged["true_income_categories"] = cleaned_inc
 
     sanitized_rules: list[dict[str, Any]] = []
     for r in merged["auto_rules"]:
@@ -391,6 +403,13 @@ def with_default_settings(settings: dict[str, Any] | None, scope: str) -> dict[s
     merged["auto_rules"] = sanitized_rules
 
     return merged
+
+
+def get_true_income_categories(settings: dict[str, Any] | None) -> set[str]:
+    """Return configured True Income categories, falling back to TRUE_INCOME_CATEGORIES."""
+    if isinstance(settings, dict) and isinstance(settings.get("true_income_categories"), list):
+        return {clean_string(c) for c in settings["true_income_categories"] if clean_string(c)}
+    return set(TRUE_INCOME_CATEGORIES)
 
 
 def load_settings(scope: str) -> dict[str, Any]:

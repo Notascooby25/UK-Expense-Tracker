@@ -15,6 +15,7 @@ from backend.storage import (
     TRUE_INCOME_CATEGORIES,
     clean_string,
     get_pure_monzo_categories,
+    get_true_income_categories,
 )
 from cashflow_utils import (
     compute_committed_breakdown,
@@ -33,14 +34,19 @@ ROLLING_OPTIONS = {
 }
 
 
-def assign_spend_type(row: pd.Series, committed_cats: set[str]) -> str:
+def assign_spend_type(
+    row: pd.Series,
+    committed_cats: set[str],
+    true_income_cats: set[str] | None = None,
+) -> str:
     """Classify a transaction row into True Income, Refund, Committed/Variable Expense, or Internal."""
     cat = str(row.get("Category", "")).strip()
     if cat in INTERNAL_CATEGORIES:
         return "Internal Transfer"
 
+    income_cats = true_income_cats if true_income_cats is not None else set(TRUE_INCOME_CATEGORIES)
     if row.get("Transaction_Type") == "Income":
-        if cat not in TRUE_INCOME_CATEGORIES:
+        if cat not in income_cats:
             if cat in committed_cats:
                 return "Committed Refund"
             return "Variable Refund"
@@ -77,8 +83,9 @@ def prepare_filtered_dashboard_df(
         df_v = df_v[df_v["Date"] >= pd.Timestamp("2021-01-01")]
 
     committed_cats = set(settings.get("committed_categories", []))
+    true_income_cats = get_true_income_categories(settings)
     df_v["Spend_Type"] = (
-        df_v.apply(lambda r: assign_spend_type(r, committed_cats), axis=1)
+        df_v.apply(lambda r: assign_spend_type(r, committed_cats, true_income_cats), axis=1)
         if not df_v.empty
         else pd.Series(dtype=str)
     )
@@ -549,10 +556,122 @@ def build_dashboard_data(
     }
 
 
+def _build_category_monthly_trend(
+    df: pd.DataFrame,
+    settings: dict[str, Any],
+    drill_filters: dict[str, Any],
+    target: str,
+    df_v: pd.DataFrame,
+) -> list[dict[str, Any]]:
+    """Build a contiguous 12-month trajectory for target ending at the active period."""
+    if df.empty or not target:
+        return []
+
+    cat_df = df.copy()
+    cat_df["Date"] = pd.to_datetime(cat_df["Date"], errors="coerce")
+    cat_df = cat_df.dropna(subset=["Date"])
+    cat_df["Category"] = cat_df["Category"].fillna("").astype(str).str.strip()
+    cat_df = cat_df[cat_df["Category"] == target]
+
+    if bool(drill_filters.get("ignore_legacy", True)):
+        cat_df = cat_df[cat_df["Date"] >= pd.Timestamp("2021-01-01")]
+
+    selected_bank = str(drill_filters.get("bank", "All Banks"))
+    if selected_bank and selected_bank not in {"All Banks", "All"}:
+        cat_df = cat_df[cat_df["Bank"] == selected_bank]
+
+    exceptional_cats = set(settings.get("exceptional_categories", []))
+    if (
+        bool(drill_filters.get("exclude_exceptional", True))
+        and target not in exceptional_cats
+        and "Is_Exceptional" in cat_df.columns
+    ):
+        cat_df = cat_df[~cat_df["Is_Exceptional"].fillna(False).astype(bool)]
+
+    now_p = pd.Timestamp.now().to_period("M")
+    time_mode = str(drill_filters.get("time_mode", "Financial Year"))
+    selected_period = str(drill_filters.get("selected_period", "All"))
+    selected_months = drill_filters.get("months") or []
+
+    anchor_period: pd.Period | None = None
+    if time_mode == "Calendar Year" and selected_period.isdigit():
+        yr = int(selected_period)
+        m_nums = [
+            _MONTH_NAME_TO_NUM[str(m).strip().lower()]
+            for m in selected_months
+            if str(m).strip().lower() in _MONTH_NAME_TO_NUM
+        ]
+        if m_nums:
+            anchor_period = pd.Period(f"{yr}-{max(m_nums):02d}", freq="M")
+        elif yr == now_p.year:
+            anchor_period = pd.Period(f"{yr}-{now_p.month:02d}", freq="M")
+        else:
+            anchor_period = pd.Period(f"{yr}-12", freq="M")
+    elif time_mode == "Financial Year" and ("-" in selected_period or "/" in selected_period):
+        sep = "-" if "-" in selected_period else "/"
+        parts = selected_period.split(sep, 1)
+        try:
+            start_yr = int(parts[0])
+            end_part = int(parts[1])
+            end_yr = end_part if end_part >= 100 else (start_yr // 100) * 100 + end_part
+            fy_end = pd.Period(f"{end_yr}-03", freq="M")
+            if not df_v.empty:
+                data_max = df_v["Date"].max().to_period("M")
+                if data_max > fy_end:
+                    fy_end = data_max
+            anchor_period = min(fy_end, now_p) if fy_end > now_p else fy_end
+        except ValueError:
+            anchor_period = None
+
+    if anchor_period is None:
+        if time_mode == "Rolling Period":
+            anchor_period = now_p if df_v.empty else df_v["Date"].max().to_period("M")
+        elif not df_v.empty:
+            anchor_period = df_v["Date"].max().to_period("M")
+        elif not cat_df.empty:
+            anchor_period = cat_df["Date"].max().to_period("M")
+        else:
+            anchor_period = now_p
+
+    twelve_periods = [anchor_period - i for i in range(11, -1, -1)]
+    if not cat_df.empty:
+        cat_df = cat_df.copy()
+        cat_df["Month_Period"] = cat_df["Date"].dt.to_period("M")
+        cat_df = cat_df[cat_df["Month_Period"].isin(twelve_periods)]
+
+    exp_by_m: dict[pd.Period, float] = {}
+    inc_by_m: dict[pd.Period, float] = {}
+    if not cat_df.empty:
+        exp_series = (
+            cat_df[cat_df["Transaction_Type"] == "Expense"].groupby("Month_Period")["Amount"].sum()
+        )
+        inc_series = (
+            cat_df[cat_df["Transaction_Type"] == "Income"].groupby("Month_Period")["Amount"].sum()
+        )
+        exp_by_m = {k: float(v) for k, v in exp_series.items()}
+        inc_by_m = {k: float(v) for k, v in inc_series.items()}
+
+    trend: list[dict[str, Any]] = []
+    for p in twelve_periods:
+        m_exp = round(exp_by_m.get(p, 0.0), 2)
+        m_inc = round(inc_by_m.get(p, 0.0), 2)
+        trend.append(
+            {
+                "month": p.strftime("%Y-%m"),
+                "label": p.strftime("%b %y"),
+                "expenses": m_exp,
+                "income": m_inc,
+                "net_spend": round(m_exp - m_inc, 2),
+                "net_income": round(m_inc - m_exp, 2),
+            }
+        )
+    return trend
+
+
 def build_category_drilldown(
     df: pd.DataFrame, settings: dict[str, Any], filters: dict[str, Any], category: str
 ) -> dict[str, Any]:
-    """Compute merchant summary and individual transactions for a clicked category."""
+    """Compute merchant summary, 12-month trend, and individual transactions for a clicked category."""
     target = clean_string(category)
     drill_filters = dict(filters)
     if target in INTERNAL_CATEGORIES:
@@ -562,14 +681,21 @@ def build_category_drilldown(
         drill_filters["exclude_exceptional"] = False
     drill_filters["net_spend_mode"] = False
 
+    true_income_cats = get_true_income_categories(settings)
+    is_income_category = bool(target and target in true_income_cats)
+
     df_v, months_in_period, _, _ = prepare_filtered_dashboard_df(df, settings, drill_filters)
+    monthly_trend = _build_category_monthly_trend(df, settings, drill_filters, target, df_v)
+
     if df_v.empty or not target:
         return {
             "category": target,
+            "is_income_category": is_income_category,
             "total_expenditure": 0.0,
             "total_refunds": 0.0,
             "net_cost": 0.0,
             "monthly_average": 0.0,
+            "monthly_trend": monthly_trend,
             "merchants": [],
             "transactions": [],
         }
@@ -578,10 +704,12 @@ def build_category_drilldown(
     if drill_df.empty:
         return {
             "category": target,
+            "is_income_category": is_income_category,
             "total_expenditure": 0.0,
             "total_refunds": 0.0,
             "net_cost": 0.0,
             "monthly_average": 0.0,
+            "monthly_trend": monthly_trend,
             "merchants": [],
             "transactions": [],
         }
@@ -633,10 +761,12 @@ def build_category_drilldown(
 
     return {
         "category": target,
+        "is_income_category": is_income_category,
         "total_expenditure": round(cat_exp, 2),
         "total_refunds": round(cat_inc, 2),
         "net_cost": cat_net,
         "monthly_average": round(cat_net / max(1, months_in_period), 2),
+        "monthly_trend": monthly_trend,
         "merchants": merchants,
         "transactions": transactions,
     }

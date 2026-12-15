@@ -1286,13 +1286,19 @@ elif app_page == "📊 Dashboard":
 
         # --- DATA ENGINE: Classify True Income vs Refunds vs Expenses ---
         committed_cats = st.session_state.app_settings.get("committed_categories", [])
+        configured_true_inc = st.session_state.app_settings.get("true_income_categories")
+        active_true_income_cats = (
+            set(configured_true_inc)
+            if isinstance(configured_true_inc, list)
+            else set(true_income_categories)
+        )
 
         def assign_spend_type(row):
             if row["Category"] in internal_categories:
                 return "Internal Transfer"
 
             if row["Transaction_Type"] == "Income":
-                if row["Category"] not in true_income_categories:
+                if row["Category"] not in active_true_income_cats:
                     if row["Category"] in committed_cats:
                         return "Committed Refund"
                     return "Variable Refund"
