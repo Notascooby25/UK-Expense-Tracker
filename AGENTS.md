@@ -2,7 +2,7 @@
 - **What it is and who uses it:** a personal finance tracker for the owner's household.
 - **GitHub:** public, by the owner's decision. **Real data:** on the production server only, never in this repo.
 - **How it goes live:** merging to `main` builds images and production updates. **Master copy:** GitHub.
-- **Preview:** `scripts/preview.sh`. **Process:** full (`safe-change` skill).
+- **Preview:** `scripts/preview.sh`. **Process:** `safe-change` skill (ask depth at start of task: Quick / Standard / Full; remind to start a fresh chat after a task/PR or ~12+ tool-heavy turns).
 
 # AI Agent Instructions
 
@@ -31,7 +31,7 @@
   - *Data Corruption*: Prevent errors that could overwrite or corrupt the local CSV database.
   - *Unauthorized Access*: Do not bypass or weaken FastAPI or Streamlit authentication checks.
   - *XSS (Cross-Site Scripting)*: Validate and sanitize any user-provided transaction data before displaying it.
-- **Review Requirement**: You must run the `differential-review` skill before any changes are committed.
+- **Review Requirement**: Run `differential-review` before committing — **Quick Triage** for Quick/Standard or low-risk changes (UI, copy, styling, docs); full report for Full `safe-change` or high-risk changes (auth, money/CSV storage, imports).
 - **How to work here**: Follow the shared `safe-change` skill for every change. Commit and push to a working branch, never to `main`; the owner merges, or gives the go-ahead for that specific merge. Always bump the version (even a `.1` patch bump) and add a short changelog entry in `backend/changelog.py` (and `frontend/package.json`) for every release, no matter how small, just before the go-ahead.
 - **Preview**: `scripts/preview.sh up` runs a private copy of the branch with a copy of live data (`--phone` opens it to home Wi-Fi); `scripts/preview.sh down` stops it and deletes the copy.
 - **Public repo**: never commit real figures, IP addresses, hostnames, account IDs, secrets or unfixed weaknesses, including as examples in docs.
