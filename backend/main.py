@@ -383,6 +383,7 @@ def _filter_transactions_df(
     date_to: str = "",
     months: list[str] | None = None,
     is_exceptional: bool | None = None,
+    is_subscription: bool | None = None,
 ) -> pd.DataFrame:
     """Apply unified Transactions & Export filters while preserving `_row_id`."""
     if df.empty:
@@ -406,6 +407,8 @@ def _filter_transactions_df(
         out = out[out["Financial_Year"] == financial_year]
     if is_exceptional is not None and "Is_Exceptional" in out.columns:
         out = out[out["Is_Exceptional"] == bool(is_exceptional)]
+    if is_subscription is not None and "Is_Subscription" in out.columns:
+        out = out[out["Is_Subscription"] == bool(is_subscription)]
     if search:
         out = out[out["Name"].str.contains(search.strip(), case=False, na=False, regex=False)]
     if notes:
@@ -424,6 +427,63 @@ def _filter_transactions_df(
         ]
 
     return out
+
+
+def _summarize_filtered_transactions(filtered: pd.DataFrame) -> dict[str, Any]:
+    """Compute overall and per-category Expense, Income/Refund, and Net totals for filtered rows."""
+    if filtered.empty:
+        return {
+            "expense_total": 0.0,
+            "income_total": 0.0,
+            "net_expense": 0.0,
+            "net_income": 0.0,
+            "by_category": [],
+        }
+
+    amounts = pd.to_numeric(filtered["Amount"], errors="coerce").fillna(0.0)
+    tx_types = filtered["Transaction_Type"].fillna("").astype(str).str.strip()
+    cats = filtered["Category"].fillna("").astype(str).str.strip().replace("", "Uncategorised")
+
+    exp_total = round(float(amounts[tx_types == "Expense"].sum()), 2)
+    inc_total = round(float(amounts[tx_types == "Income"].sum()), 2)
+
+    summary_df = pd.DataFrame(
+        {
+            "category": cats,
+            "exp": amounts.where(tx_types == "Expense", 0.0),
+            "inc": amounts.where(tx_types == "Income", 0.0),
+        }
+    )
+    grouped = summary_df.groupby("category", as_index=False).agg(
+        count=("category", "size"),
+        expenses=("exp", "sum"),
+        income_or_refunds=("inc", "sum"),
+    )
+
+    by_category: list[dict[str, Any]] = []
+    for _, row in grouped.iterrows():
+        c_exp = round(float(row["expenses"]), 2)
+        c_inc = round(float(row["income_or_refunds"]), 2)
+        by_category.append(
+            {
+                "category": str(row["category"]),
+                "count": int(row["count"]),
+                "expenses": c_exp,
+                "income_or_refunds": c_inc,
+                "net_expense": round(c_exp - c_inc, 2),
+                "net_income": round(c_inc - c_exp, 2),
+            }
+        )
+
+    by_category.sort(key=lambda r: (-r["expenses"], -r["income_or_refunds"], r["category"]))
+
+    return {
+        "expense_total": exp_total,
+        "income_total": inc_total,
+        "net_expense": round(exp_total - inc_total, 2),
+        "net_income": round(inc_total - exp_total, 2),
+        "by_category": by_category,
+    }
 
 
 # --- Auth Endpoints ---
@@ -616,6 +676,7 @@ def list_transactions(
     date_to: str = Query(""),
     months: list[str] = Query(default=[]),
     is_exceptional: bool | None = Query(None),
+    is_subscription: bool | None = Query(None),
     limit: int = Query(100, ge=1, le=10000),
     offset: int = Query(0, ge=0),
     _user: str = Depends(require_auth),
@@ -639,6 +700,7 @@ def list_transactions(
         date_to=date_to,
         months=month_list,
         is_exceptional=is_exceptional,
+        is_subscription=is_subscription,
     )
     total = int(len(filtered))
     sliced = filtered.iloc[offset : offset + limit]
@@ -647,6 +709,7 @@ def list_transactions(
         "offset": offset,
         "limit": limit,
         "rows": _serialize_tx_rows(sliced),
+        "summary": _summarize_filtered_transactions(filtered),
     }
 
 
@@ -664,6 +727,7 @@ def export_transactions_csv(
     date_to: str = Query(""),
     months: list[str] = Query(default=[]),
     is_exceptional: bool | None = Query(None),
+    is_subscription: bool | None = Query(None),
     _user: str = Depends(require_auth),
 ) -> StreamingResponse:
     norm_scope = normalize_scope(scope)
@@ -685,17 +749,105 @@ def export_transactions_csv(
         date_to=date_to,
         months=month_list,
         is_exceptional=is_exceptional,
+        is_subscription=is_subscription,
     )
-    export_df = filtered[COLS].copy() if not filtered.empty else pd.DataFrame(columns=COLS)
-    if not export_df.empty:
+    export_cols = [*COLS, "Net_Expense"]
+    if filtered.empty:
+        export_df = pd.DataFrame(columns=export_cols)
+    else:
+        export_df = filtered[COLS].copy()
         export_df["Date"] = pd.to_datetime(export_df["Date"], errors="coerce").dt.strftime(
             "%d/%m/%Y"
         )
+        amt_num = pd.to_numeric(export_df["Amount"], errors="coerce").fillna(0.0).round(2)
+        is_income = export_df["Transaction_Type"].fillna("").astype(str).str.strip() == "Income"
+        export_df["Net_Expense"] = amt_num.where(~is_income, -amt_num).round(2)
+        export_df = export_df[export_cols]
     csv_bytes = export_df.to_csv(index=False, encoding="utf-8").encode("utf-8")
     return StreamingResponse(
         io.BytesIO(csv_bytes),
         media_type="text/csv",
         headers={"Content-Disposition": 'attachment; filename="expense_export.csv"'},
+    )
+
+
+@app.get("/api/transactions/export-summary")
+def export_transactions_summary_csv(
+    scope: str = Query("Personal"),
+    search: str = Query(""),
+    notes: str = Query(""),
+    bank: str = Query("All"),
+    category: str = Query("All"),
+    categories: list[str] = Query(default=[]),
+    transaction_type: str = Query("Both"),
+    financial_year: str = Query("All"),
+    date_from: str = Query(""),
+    date_to: str = Query(""),
+    months: list[str] = Query(default=[]),
+    is_exceptional: bool | None = Query(None),
+    is_subscription: bool | None = Query(None),
+    _user: str = Depends(require_auth),
+) -> StreamingResponse:
+    norm_scope = normalize_scope(scope)
+    df = load_transactions(norm_scope)
+    settings = load_settings(norm_scope)
+    master_cats = set(get_master_categories(df, settings))
+    cat_list = _parse_category_param(categories, master_cats)
+    month_list = _parse_list_param(months)
+    filtered = _filter_transactions_df(
+        df,
+        search=search,
+        notes=notes,
+        bank=bank,
+        category=category,
+        categories=cat_list,
+        transaction_type=transaction_type,
+        financial_year=financial_year,
+        date_from=date_from,
+        date_to=date_to,
+        months=month_list,
+        is_exceptional=is_exceptional,
+        is_subscription=is_subscription,
+    )
+    summary = _summarize_filtered_transactions(filtered)
+    summary_cols = [
+        "Category",
+        "Transactions",
+        "Expenses_GBP",
+        "Income_Refunds_GBP",
+        "Net_Expense_GBP",
+        "Net_Income_GBP",
+    ]
+    rows_out: list[dict[str, Any]] = []
+    for item in summary["by_category"]:
+        rows_out.append(
+            {
+                "Category": item["category"],
+                "Transactions": item["count"],
+                "Expenses_GBP": f"{item['expenses']:.2f}",
+                "Income_Refunds_GBP": f"{item['income_or_refunds']:.2f}",
+                "Net_Expense_GBP": f"{item['net_expense']:.2f}",
+                "Net_Income_GBP": f"{item['net_income']:.2f}",
+            }
+        )
+    if rows_out:
+        total_count = sum(int(item["count"]) for item in summary["by_category"])
+        rows_out.append(
+            {
+                "Category": "TOTAL",
+                "Transactions": total_count,
+                "Expenses_GBP": f"{summary['expense_total']:.2f}",
+                "Income_Refunds_GBP": f"{summary['income_total']:.2f}",
+                "Net_Expense_GBP": f"{summary['net_expense']:.2f}",
+                "Net_Income_GBP": f"{summary['net_income']:.2f}",
+            }
+        )
+    summary_df = pd.DataFrame(rows_out, columns=summary_cols)
+    csv_bytes = summary_df.to_csv(index=False, encoding="utf-8").encode("utf-8")
+    return StreamingResponse(
+        io.BytesIO(csv_bytes),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="self_assessment_summary.csv"'},
     )
 
 
@@ -1026,23 +1178,33 @@ def execute_intelligence_action(
         settings["ignore_recurring"] = ignored
         save_settings(norm_scope, settings)
 
-    elif action == "restore_recurring":
+    elif action in {"restore_recurring", "restore_ignored_recurring"}:
         targets = set(payload.merchants or ([payload.merchant] if payload.merchant else []))
         settings["ignore_recurring"] = [
             m for m in settings.get("ignore_recurring", []) if m not in targets
         ]
         save_settings(norm_scope, settings)
 
-    elif action == "flag_subscriptions":
+    elif action in {"flag_subscriptions", "flag_subscriptions_all"}:
         targets = set(payload.merchants or ([payload.merchant] if payload.merchant else []))
         if targets and not df.empty:
             mask = df["Name"].isin(targets)
             df.loc[mask, "Is_Subscription"] = True
             save_transactions(norm_scope, df)
 
-    elif action == "apply_standardisation" and payload.from_category and payload.to_category:
+    elif (
+        action in {"apply_standardisation", "standardise_category"}
+        and payload.from_category
+        and payload.to_category
+    ):
         if not df.empty:
-            df.loc[df["Category"] == payload.from_category, "Category"] = payload.to_category
+            from_cat = clean_string(payload.from_category)
+            to_cat = clean_string(payload.to_category)
+            target_merchant = clean_string(payload.merchant or "")
+            mask = df["Category"] == from_cat
+            if target_merchant:
+                mask = mask & (df["Name"].astype(str).str.strip() == target_merchant)
+            df.loc[mask, "Category"] = to_cat
             save_transactions(norm_scope, df)
 
     elif action == "mute_suggestion":

@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from typing import Any
 
-APP_VERSION = "0.8.10"
+APP_VERSION = "0.8.11"
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _BUILD_ID_FILE = os.path.join(_REPO_ROOT, ".build_id")
@@ -31,6 +31,18 @@ def get_build_id() -> str:
 
 
 CHANGELOG: list[dict[str, Any]] = [
+    {
+        "version": "0.8.11",
+        "date": "15 Dec 2026",
+        "title": "Self-Assessment Summaries, Category Trends & Intelligence Fixes",
+        "changes": [
+            "Added live Filtered Totals and a Self-Assessment Category Breakdown on Transactions, plus signed Net_Expense on filtered exports and a 1-click Export Summary CSV with per-category totals.",
+            "Added a Subscriptions filter (All, Subscriptions Only, Non-Subscriptions) to Transactions and saved Filter Presets.",
+            "Added a 12-Month Trend chart inside the Dashboard Category Inspection drill-down to spot seasonal and unusual monthly spend.",
+            "Added a True Income Categories configuration grid in Settings so custom income categories classify accurately in analytics and Streamlit.",
+            "Fixed all three Intelligence action buttons (Restore, Flag All Subscriptions, and merchant-scoped Apply Standardisation) and added an Ignore button for standardisation suggestions.",
+        ],
+    },
     {
         "version": "0.8.10",
         "date": "13 Dec 2026",

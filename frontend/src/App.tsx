@@ -354,6 +354,7 @@ export const App: React.FC = () => {
 
             {activePage === 'settings' && (
               <SettingsPage
+                key={scope}
                 scope={scope}
                 settings={bootstrapData.settings}
                 masterCategories={bootstrapData.master_categories}

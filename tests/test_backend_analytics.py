@@ -531,3 +531,91 @@ def test_category_creep_excludes_current_incomplete_month():
     groc_creep = next(c for c in creep if c["category"] == "Groceries")
     assert groc_creep["baseline_avg_monthly"] == 200.0
     assert groc_creep["recent_avg_monthly"] == 450.0
+
+
+def test_configurable_true_income_categories_and_default_fallback():
+    """Custom true_income_categories classifies custom revenue as True Income; omitted falls back to defaults."""
+    from backend.analytics import build_dashboard_data
+    from backend.storage import TRUE_INCOME_CATEGORIES, with_default_settings
+
+    df = pd.DataFrame(
+        [
+            _make_tx("2025-05-01", "Employer", 3000.0, tx_type="Income", category="Salary"),
+            _make_tx(
+                "2025-05-10", "Client Co", 1200.0, tx_type="Income", category="Self-Employment"
+            ),
+            _make_tx("2025-05-15", "Tesco", 200.0, tx_type="Expense", category="Groceries"),
+            _make_tx("2025-05-16", "Tesco", 25.0, tx_type="Income", category="Groceries"),
+        ]
+    )
+    filters = {"time_mode": "Calendar Year", "selected_period": "2025"}
+
+    # Without custom setting: default 6 categories apply, so Self-Employment Income acts as a Variable Refund
+    res_default = build_dashboard_data(df, {"committed_categories": []}, filters)
+    assert res_default["metrics"]["total_income"] == 3000.0
+    assert res_default["metrics"]["variable_expenses"] == -1025.0  # (200 - 25) - 1200
+
+    # With custom setting adding Self-Employment: total_income includes £1200 and Groceries refund stays -£25
+    res_custom = build_dashboard_data(
+        df,
+        {"committed_categories": [], "true_income_categories": ["Salary", "Self-Employment"]},
+        filters,
+    )
+    assert res_custom["metrics"]["total_income"] == 4200.0
+    assert res_custom["metrics"]["variable_expenses"] == 175.0
+
+    # with_default_settings keeps explicit empty list, and fills missing key with defaults
+    assert with_default_settings({}, "Personal")["true_income_categories"] == list(
+        TRUE_INCOME_CATEGORIES
+    )
+    assert (
+        with_default_settings({"true_income_categories": []}, "Personal")["true_income_categories"]
+        == []
+    )
+
+
+def test_category_drilldown_returns_contiguous_12_month_trend_and_income_flag():
+    """build_category_drilldown returns 12 contiguous months (with £0 months) even in single-month view."""
+    from backend.analytics import build_category_drilldown
+
+    df = pd.DataFrame(
+        [
+            # Earlier month inside 12-month trailing window ending May 2025
+            _make_tx("2024-08-10", "Tesco", 150.0, category="Groceries"),
+            # Refund month inside window
+            _make_tx("2025-02-12", "Tesco", 100.0, tx_type="Expense", category="Groceries"),
+            _make_tx("2025-02-14", "Tesco", 30.0, tx_type="Income", category="Groceries"),
+            # Active selected month (May 2025)
+            _make_tx("2025-05-05", "Tesco", 220.0, category="Groceries"),
+            # Custom True Income category
+            _make_tx("2025-05-20", "Client Co", 950.0, tx_type="Income", category="Freelance"),
+        ]
+    )
+    settings = {
+        "committed_categories": [],
+        "true_income_categories": ["Salary", "Freelance"],
+    }
+    filters = {
+        "time_mode": "Calendar Year",
+        "selected_period": "2025",
+        "months": ["May"],
+    }
+
+    groc_drill = build_category_drilldown(df, settings, filters, "Groceries")
+    assert groc_drill["is_income_category"] is False
+    assert groc_drill["total_expenditure"] == 220.0
+    trend = groc_drill["monthly_trend"]
+    assert len(trend) == 12
+    assert trend[0]["month"] == "2024-06"
+    assert trend[-1]["month"] == "2025-05"
+    by_month = {pt["month"]: pt for pt in trend}
+    assert by_month["2024-07"]["net_spend"] == 0.0
+    assert by_month["2024-08"]["net_spend"] == 150.0
+    assert by_month["2025-02"]["expenses"] == 100.0
+    assert by_month["2025-02"]["income"] == 30.0
+    assert by_month["2025-02"]["net_spend"] == 70.0
+    assert by_month["2025-05"]["net_spend"] == 220.0
+
+    inc_drill = build_category_drilldown(df, settings, filters, "Freelance")
+    assert inc_drill["is_income_category"] is True
+    assert inc_drill["monthly_trend"][-1]["net_income"] == 950.0

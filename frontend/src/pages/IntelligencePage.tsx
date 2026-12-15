@@ -555,7 +555,7 @@ export const IntelligencePage: React.FC<IntelligencePageProps> = ({
                     <button
                       onClick={() =>
                         handleAction({
-                          action: 'restore_ignored_recurring',
+                          action: 'restore_recurring',
                           merchant,
                         })
                       }
@@ -659,7 +659,7 @@ export const IntelligencePage: React.FC<IntelligencePageProps> = ({
             <button
               onClick={() =>
                 handleAction({
-                  action: 'flag_subscriptions_all',
+                  action: 'flag_subscriptions',
                   merchants: data?.subscription_candidates.map((c) => c.merchant) || [],
                 })
               }
@@ -748,7 +748,7 @@ export const IntelligencePage: React.FC<IntelligencePageProps> = ({
                 <th className="py-2.5 px-3 min-w-[200px]">Merchant</th>
                 <th className="py-2.5 px-3 w-44">Current (Minority)</th>
                 <th className="py-2.5 px-3 w-44">Suggested (Majority)</th>
-                <th className="py-2.5 px-3 text-right w-48">Action</th>
+                <th className="py-2.5 px-3 text-right w-60">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60 font-mono">
@@ -775,19 +775,33 @@ export const IntelligencePage: React.FC<IntelligencePageProps> = ({
                       </span>
                     </td>
                     <td className="py-2.5 px-3 text-right font-sans">
-                      <button
-                        onClick={() =>
-                          handleAction({
-                            action: 'standardise_category',
-                            merchant: sug.Merchant,
-                            from_category: sug.From,
-                            to_category: sug.Suggested,
-                          })
-                        }
-                        className="px-3 py-1 bg-purple-600 hover:bg-purple-500 text-white rounded text-[11px] font-medium transition-colors"
-                      >
-                        Apply Standardisation
-                      </button>
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          onClick={() =>
+                            handleAction({
+                              action: 'apply_standardisation',
+                              merchant: sug.Merchant,
+                              from_category: sug.From,
+                              to_category: sug.Suggested,
+                            })
+                          }
+                          className="px-3 py-1 bg-purple-600 hover:bg-purple-500 text-white rounded text-[11px] font-medium transition-colors"
+                        >
+                          Apply Standardisation
+                        </button>
+                        <button
+                          onClick={() =>
+                            handleAction({
+                              action: 'mute_suggestion',
+                              merchant: sug.Merchant,
+                            })
+                          }
+                          className="px-2.5 py-1 bg-[#263238] hover:bg-slate-700 text-slate-400 hover:text-slate-200 border border-slate-700 rounded text-[11px] font-medium transition-colors"
+                          title="Ignore suggestions for this merchant"
+                        >
+                          Ignore
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))

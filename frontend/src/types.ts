@@ -15,6 +15,7 @@ export interface AppSettings {
   custom_banks: string[];
   committed_categories: string[];
   exceptional_categories?: string[];
+  true_income_categories?: string[];
   committed_presets: Record<string, string[]>;
   auto_rules: AutoRule[];
   monzo_sheet_url: string;
@@ -31,6 +32,7 @@ export interface FilterPreset {
   date_from?: string;
   date_to?: string;
   is_exceptional?: boolean;
+  is_subscription?: boolean;
 }
 
 export interface TransactionsFilterHandoff {
@@ -41,6 +43,7 @@ export interface TransactionsFilterHandoff {
   date_to?: string;
   months?: string[];
   is_exceptional?: boolean;
+  is_subscription?: boolean;
 }
 
 export interface StartupHealth {
@@ -163,12 +166,40 @@ export interface DashboardPayload {
   };
 }
 
+export interface CategorySummaryRow {
+  category: string;
+  count: number;
+  expenses: number;
+  income_or_refunds: number;
+  net_expense: number;
+  net_income: number;
+}
+
+export interface TransactionSummary {
+  expense_total: number;
+  income_total: number;
+  net_expense: number;
+  net_income: number;
+  by_category: CategorySummaryRow[];
+}
+
+export interface CategoryMonthlyTrendPoint {
+  month: string;
+  label: string;
+  expenses: number;
+  income: number;
+  net_spend: number;
+  net_income: number;
+}
+
 export interface CategoryDrilldownPayload {
   category: string;
+  is_income_category?: boolean;
   total_expenditure: number;
   total_refunds: number;
   net_cost: number;
   monthly_average: number;
+  monthly_trend?: CategoryMonthlyTrendPoint[];
   merchants: Array<{
     Name: string;
     Transaction_Type: string;

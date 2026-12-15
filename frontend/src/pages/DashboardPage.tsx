@@ -33,10 +33,19 @@ import {
 import { api, isStaleRowError, rowFingerprint } from '../api';
 import {
   AccountScope,
-  DashboardPayload,
   CategoryDrilldownPayload,
+  CategoryMonthlyTrendPoint,
+  DashboardPayload,
   TransactionsFilterHandoff,
 } from '../types';
+
+function formatGBP(val: number): string {
+  const absStr = Math.abs(val).toLocaleString('en-GB', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  return val < 0 ? `-£${absStr}` : `£${absStr}`;
+}
 
 interface DashboardPageProps {
   scope: AccountScope;
@@ -1113,8 +1122,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 <h3 className="text-sm font-bold">Category Inspection: {inspectCategory}</h3>
                 {drilldown && drilldown.category === inspectCategory && (
                   <span className="text-xs text-[#485b69] dark:text-[#b0bec5] tabular-nums">
-                    (Expenditure: £{drilldown.total_expenditure.toFixed(2)} | Refunds: £
-                    {drilldown.total_refunds.toFixed(2)} | Net: £{drilldown.net_cost.toFixed(2)})
+                    (Expenditure: {formatGBP(drilldown.total_expenditure)} |{' '}
+                    {drilldown.is_income_category ? 'Income' : 'Refunds'}:{' '}
+                    {formatGBP(drilldown.total_refunds)} | Net: {formatGBP(drilldown.net_cost)})
                   </span>
                 )}
               </div>
@@ -1166,100 +1176,183 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   Retry
                 </button>
               </div>
-            ) : drilldown && drilldown.category === inspectCategory && drilldown.merchants.length > 0 ? (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                {/* Merchants Table */}
-                <div className="border border-[#d6dfe5] dark:border-[#32424a] rounded-lg overflow-x-auto max-h-56">
-                  <table className="w-full text-xs text-left">
-                    <thead className="bg-[#f4f6f8] dark:bg-[#263238] text-[#485b69] dark:text-[#b0bec5] border-b border-[#d6dfe5] dark:border-[#32424a]">
-                      <tr>
-                        <th className="py-1.5 px-2.5">Merchant</th>
-                        <th className="py-1.5 px-2.5 text-right">Total</th>
-                        <th className="py-1.5 px-2.5 text-right">Count</th>
-                        <th className="py-1.5 px-2.5">Last Date</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#d6dfe5] dark:divide-[#32424a]">
-                      {drilldown.merchants.map((m) => (
-                        <tr key={m.Name}>
-                          <td className="py-1.5 px-2.5 font-medium">{m.Name}</td>
-                          <td className="py-1.5 px-2.5 text-right tabular-nums">
-                            £{m.Total_Amount.toFixed(2)}
-                          </td>
-                          <td className="py-1.5 px-2.5 text-right tabular-nums">
-                            {m.Transactions}
-                          </td>
-                          <td className="py-1.5 px-2.5 text-[#485b69] dark:text-[#b0bec5]">
-                            {m.Last_Date}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+            ) : drilldown && drilldown.category === inspectCategory ? (
+              <div className="space-y-3">
+                {drilldown.monthly_trend && drilldown.monthly_trend.length > 0 && (
+                  <div className="p-3 rounded-lg bg-[#f4f6f8] dark:bg-[#202d35] border border-[#d6dfe5] dark:border-[#32424a]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-[#121a21] dark:text-slate-100">
+                        <TrendingUp className="w-3.5 h-3.5 text-cyan-500" />
+                        <span>12-Month Trend: {inspectCategory}</span>
+                      </div>
+                      <span className="text-[11px] text-[#485b69] dark:text-[#b0bec5]">
+                        {drilldown.is_income_category
+                          ? 'Net monthly income (trailing 12 months)'
+                          : 'Net monthly spend after refunds (trailing 12 months)'}
+                      </span>
+                    </div>
+                    <div className="h-48 w-full min-w-0">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart
+                          data={drilldown.monthly_trend}
+                          margin={{ top: 6, right: 8, left: 0, bottom: 0 }}
+                        >
+                          <CartesianGrid strokeDasharray="3 3" stroke="#32424a" opacity={0.35} />
+                          <XAxis
+                            dataKey="label"
+                            tick={{ fill: '#94a3b8', fontSize: 10 }}
+                            interval="preserveStartEnd"
+                          />
+                          <YAxis
+                            tick={{ fill: '#94a3b8', fontSize: 10 }}
+                            width={56}
+                            tickFormatter={(v: number) => (v < 0 ? `-£${Math.abs(v)}` : `£${v}`)}
+                          />
+                          <Tooltip
+                            content={({ active, payload }) => {
+                              if (!active || !payload || !payload.length) return null;
+                              const pt = payload[0].payload as CategoryMonthlyTrendPoint;
+                              return (
+                                <div className="rounded-lg bg-[#1b262c] border border-[#32424a] px-3 py-2 text-xs text-slate-100 shadow-lg space-y-1">
+                                  <div className="font-semibold text-cyan-300">{pt.label}</div>
+                                  <div className="flex justify-between gap-4">
+                                    <span className="text-slate-400">Expenses:</span>
+                                    <span className="font-mono">{formatGBP(pt.expenses)}</span>
+                                  </div>
+                                  <div className="flex justify-between gap-4">
+                                    <span className="text-slate-400">
+                                      {drilldown.is_income_category ? 'Income:' : 'Refunds:'}
+                                    </span>
+                                    <span className="font-mono text-emerald-400">
+                                      {formatGBP(pt.income)}
+                                    </span>
+                                  </div>
+                                  <div className="flex justify-between gap-4 pt-1 border-t border-slate-700 font-semibold">
+                                    <span>
+                                      {drilldown.is_income_category ? 'Net Income:' : 'Net Spend:'}
+                                    </span>
+                                    <span className="font-mono">
+                                      {formatGBP(
+                                        drilldown.is_income_category ? pt.net_income : pt.net_spend
+                                      )}
+                                    </span>
+                                  </div>
+                                </div>
+                              );
+                            }}
+                          />
+                          <Bar
+                            dataKey={drilldown.is_income_category ? 'net_income' : 'net_spend'}
+                            name={drilldown.is_income_category ? 'Net Income' : 'Net Spend'}
+                            fill={drilldown.is_income_category ? '#2ecc71' : '#38bdf8'}
+                            radius={[4, 4, 0, 0]}
+                          />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+                )}
 
-                {/* Individual Transactions Preview */}
-                <div className="border border-[#d6dfe5] dark:border-[#32424a] rounded-lg overflow-x-auto max-h-56">
-                  <table className="w-full text-xs text-left">
-                    <thead className="bg-[#f4f6f8] dark:bg-[#263238] text-[#485b69] dark:text-[#b0bec5] border-b border-[#d6dfe5] dark:border-[#32424a]">
-                      <tr>
-                        <th className="py-1.5 px-2.5 whitespace-nowrap min-w-[95px]">Date</th>
-                        <th className="py-1.5 px-2.5">Name</th>
-                        <th className="py-1.5 px-2.5 text-right">Amount</th>
-                        <th className="py-1.5 px-2.5">Category</th>
-                        <th className="py-1.5 px-2.5">Notes</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#d6dfe5] dark:divide-[#32424a]">
-                      {drilldown.transactions.slice(0, 50).map((tx) => (
-                        <tr key={tx.row_id}>
-                          <td className="py-1 px-2.5 tabular-nums whitespace-nowrap">
-                            <div className="flex items-center gap-1.5">
-                              <span
-                                className={`w-2 h-2 rounded-full shrink-0 ${
-                                  tx.Transaction_Type === 'Expense'
-                                    ? 'bg-[#ff5252]'
-                                    : 'bg-[#2ecc71]'
-                                }`}
-                                title={tx.Transaction_Type}
-                              />
-                              <span>{tx.Date_Display || tx.Date}</span>
-                            </div>
-                          </td>
-                          <td className="py-1 px-2.5 font-medium truncate max-w-[140px]">
-                            {tx.Name}
-                          </td>
-                          <td className="py-1 px-2.5 text-right tabular-nums">
-                            £{tx.Amount.toFixed(2)}
-                          </td>
-                          <td className="py-1 px-2.5">
-                            <select
-                              aria-label={`Category for ${tx.Name}`}
-                              value={tx.Category}
-                              onChange={(e) =>
-                                handleDrilldownCategoryChange(tx.row_id, e.target.value)
-                              }
-                              className="bg-[#eef2f5] dark:bg-[#263238] border border-[#d6dfe5] dark:border-[#32424a] hover:border-cyan-500/60 focus:border-cyan-500 rounded px-1.5 py-0.5 text-[11px] text-[#121a21] dark:text-[#f8fafc] outline-none cursor-pointer max-w-[135px]"
-                            >
-                              {!tx.Category && <option value="">Uncategorized</option>}
-                              {tx.Category && !masterCategories.includes(tx.Category) && (
-                                <option value={tx.Category}>{tx.Category}</option>
-                              )}
-                              {masterCategories.map((c) => (
-                                <option key={c} value={c}>
-                                  {c}
-                                </option>
-                              ))}
-                            </select>
-                          </td>
-                          <td className="py-1 px-2.5 text-[#485b69] dark:text-[#b0bec5] truncate max-w-[120px]">
-                            {tx.Notes}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                {drilldown.merchants.length > 0 ? (
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                    {/* Merchants Table */}
+                    <div className="border border-[#d6dfe5] dark:border-[#32424a] rounded-lg overflow-x-auto max-h-56">
+                      <table className="w-full text-xs text-left">
+                        <thead className="bg-[#f4f6f8] dark:bg-[#263238] text-[#485b69] dark:text-[#b0bec5] border-b border-[#d6dfe5] dark:border-[#32424a]">
+                          <tr>
+                            <th className="py-1.5 px-2.5">Merchant</th>
+                            <th className="py-1.5 px-2.5 text-right">Total</th>
+                            <th className="py-1.5 px-2.5 text-right">Count</th>
+                            <th className="py-1.5 px-2.5">Last Date</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#d6dfe5] dark:divide-[#32424a]">
+                          {drilldown.merchants.map((m) => (
+                            <tr key={m.Name}>
+                              <td className="py-1.5 px-2.5 font-medium">{m.Name}</td>
+                              <td className="py-1.5 px-2.5 text-right tabular-nums">
+                                £{m.Total_Amount.toFixed(2)}
+                              </td>
+                              <td className="py-1.5 px-2.5 text-right tabular-nums">
+                                {m.Transactions}
+                              </td>
+                              <td className="py-1.5 px-2.5 text-[#485b69] dark:text-[#b0bec5]">
+                                {m.Last_Date}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* Individual Transactions Preview */}
+                    <div className="border border-[#d6dfe5] dark:border-[#32424a] rounded-lg overflow-x-auto max-h-56">
+                      <table className="w-full text-xs text-left">
+                        <thead className="bg-[#f4f6f8] dark:bg-[#263238] text-[#485b69] dark:text-[#b0bec5] border-b border-[#d6dfe5] dark:border-[#32424a]">
+                          <tr>
+                            <th className="py-1.5 px-2.5 whitespace-nowrap min-w-[95px]">Date</th>
+                            <th className="py-1.5 px-2.5">Name</th>
+                            <th className="py-1.5 px-2.5 text-right">Amount</th>
+                            <th className="py-1.5 px-2.5">Category</th>
+                            <th className="py-1.5 px-2.5">Notes</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#d6dfe5] dark:divide-[#32424a]">
+                          {drilldown.transactions.slice(0, 50).map((tx) => (
+                            <tr key={tx.row_id}>
+                              <td className="py-1 px-2.5 tabular-nums whitespace-nowrap">
+                                <div className="flex items-center gap-1.5">
+                                  <span
+                                    className={`w-2 h-2 rounded-full shrink-0 ${
+                                      tx.Transaction_Type === 'Expense'
+                                        ? 'bg-[#ff5252]'
+                                        : 'bg-[#2ecc71]'
+                                    }`}
+                                    title={tx.Transaction_Type}
+                                  />
+                                  <span>{tx.Date_Display || tx.Date}</span>
+                                </div>
+                              </td>
+                              <td className="py-1 px-2.5 font-medium truncate max-w-[140px]">
+                                {tx.Name}
+                              </td>
+                              <td className="py-1 px-2.5 text-right tabular-nums">
+                                £{tx.Amount.toFixed(2)}
+                              </td>
+                              <td className="py-1 px-2.5">
+                                <select
+                                  aria-label={`Category for ${tx.Name}`}
+                                  value={tx.Category}
+                                  onChange={(e) =>
+                                    handleDrilldownCategoryChange(tx.row_id, e.target.value)
+                                  }
+                                  className="bg-[#eef2f5] dark:bg-[#263238] border border-[#d6dfe5] dark:border-[#32424a] hover:border-cyan-500/60 focus:border-cyan-500 rounded px-1.5 py-0.5 text-[11px] text-[#121a21] dark:text-[#f8fafc] outline-none cursor-pointer max-w-[135px]"
+                                >
+                                  {!tx.Category && <option value="">Uncategorized</option>}
+                                  {tx.Category && !masterCategories.includes(tx.Category) && (
+                                    <option value={tx.Category}>{tx.Category}</option>
+                                  )}
+                                  {masterCategories.map((c) => (
+                                    <option key={c} value={c}>
+                                      {c}
+                                    </option>
+                                  ))}
+                                </select>
+                              </td>
+                              <td className="py-1 px-2.5 text-[#485b69] dark:text-[#b0bec5] truncate max-w-[120px]">
+                                {tx.Notes}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-xs text-[#485b69] dark:text-[#b0bec5]">
+                    No transactions found for this category in the current filter period.
+                  </div>
+                )}
               </div>
             ) : (
               <div className="text-xs text-[#485b69] dark:text-[#b0bec5]">
