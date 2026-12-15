@@ -339,6 +339,8 @@ export const App: React.FC = () => {
                 financialYears={bootstrapData.financial_years}
                 savedFilters={bootstrapData.saved_filters}
                 onSavedFiltersChange={handleSavedFiltersChange}
+                settings={bootstrapData.settings}
+                onSettingsUpdated={handleSettingsUpdated}
                 initialFilters={prefilterHandoff}
                 onClearInitialFilters={() => setPrefilterHandoff(null)}
               />

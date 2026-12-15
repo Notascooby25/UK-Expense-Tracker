@@ -851,6 +851,99 @@ def export_transactions_summary_csv(
     )
 
 
+def _csv_text_safe(value: Any) -> str:
+    """Neutralise spreadsheet formulas in free text written to an export."""
+    text = "" if value is None else str(value)
+    return "'" + text if text[:1] in {"=", "+", "-", "@", "\t", "\r"} else text
+
+
+@app.get("/api/transactions/export-sheet")
+def export_transactions_sheet_csv(
+    scope: str = Query("Personal"),
+    search: str = Query(""),
+    notes: str = Query(""),
+    bank: str = Query("All"),
+    category: str = Query("All"),
+    categories: list[str] = Query(default=[]),
+    transaction_type: str = Query("Both"),
+    financial_year: str = Query("All"),
+    date_from: str = Query(""),
+    date_to: str = Query(""),
+    months: list[str] = Query(default=[]),
+    is_exceptional: bool | None = Query(None),
+    is_subscription: bool | None = Query(None),
+    _user: str = Depends(require_auth),
+) -> StreamingResponse:
+    """Export filtered rows laid out like the owner's Self-Assessment workbook.
+
+    Each row is Date, Description, Total, then one column per configured sheet
+    heading. A row's signed net amount (refunds negative) lands in the column its
+    category is mapped to; unmapped categories go in a trailing Unmapped column.
+    """
+    norm_scope = normalize_scope(scope)
+    df = load_transactions(norm_scope)
+    settings = load_settings(norm_scope)
+    master_cats = set(get_master_categories(df, settings))
+    filtered = _filter_transactions_df(
+        df,
+        search=search,
+        notes=notes,
+        bank=bank,
+        category=category,
+        categories=_parse_category_param(categories, master_cats),
+        transaction_type=transaction_type,
+        financial_year=financial_year,
+        date_from=date_from,
+        date_to=date_to,
+        months=_parse_list_param(months),
+        is_exceptional=is_exceptional,
+        is_subscription=is_subscription,
+    )
+    sheet_cols: list[str] = list(settings.get("sa_columns", []))
+    cat_map: dict[str, str] = dict(settings.get("sa_category_map", {}))
+    col_set = set(sheet_cols)
+    unmapped_label = "Unmapped"
+
+    records: list[dict[str, Any]] = []
+    used_unmapped = False
+    if not filtered.empty:
+        ordered = filtered.copy()
+        ordered["Date"] = pd.to_datetime(ordered["Date"], errors="coerce")
+        ordered = ordered.sort_values("Date", kind="stable")
+        for _, row in ordered.iterrows():
+            amount = float(pd.to_numeric(row["Amount"], errors="coerce") or 0.0)
+            is_income = str(row["Transaction_Type"]).strip() == "Income"
+            net = round(-amount if is_income else amount, 2)
+            cat = clean_string(row["Category"]) or "Uncategorised"
+            target = cat_map.get(cat)
+            if target not in col_set:
+                target = unmapped_label
+                used_unmapped = True
+            rec: dict[str, Any] = {
+                "Date": row["Date"].strftime("%d/%m/%Y") if pd.notna(row["Date"]) else "",
+                "Description": _csv_text_safe(row["Name"]),
+                "Total": net,
+            }
+            rec[target] = net
+            records.append(rec)
+
+    out_cols = ["Date", "Description", "Total", *sheet_cols]
+    if used_unmapped:
+        out_cols.append(unmapped_label)
+    sheet_df = pd.DataFrame(records, columns=out_cols)
+    if records:
+        totals: dict[str, Any] = {"Date": "", "Description": "TOTAL"}
+        for col in out_cols[2:]:
+            totals[col] = round(float(pd.to_numeric(sheet_df[col], errors="coerce").sum()), 2)
+        sheet_df = pd.concat([sheet_df, pd.DataFrame([totals], columns=out_cols)])
+    csv_bytes = sheet_df.to_csv(index=False, encoding="utf-8").encode("utf-8")
+    return StreamingResponse(
+        io.BytesIO(csv_bytes),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="self_assessment_sheet.csv"'},
+    )
+
+
 @app.post("/api/transactions")
 @serialized
 def create_transaction(

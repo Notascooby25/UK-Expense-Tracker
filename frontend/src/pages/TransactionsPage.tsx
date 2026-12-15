@@ -16,10 +16,15 @@ import {
   AlertCircle,
   Tag,
   Repeat,
+  TableProperties,
+  Plus,
+  RotateCcw,
+  AlertTriangle,
 } from 'lucide-react';
 import { api, isStaleRowError, rowFingerprint } from '../api';
 import {
   AccountScope,
+  AppSettings,
   FilterPreset,
   TransactionRow,
   TransactionSummary,
@@ -34,6 +39,33 @@ function formatGBP(val: number): string {
   return val < 0 ? `-£${absStr}` : `£${absStr}`;
 }
 
+const DEFAULT_SA_COLUMNS = [
+  'Stock',
+  'Vehicle Expenses > Fuel',
+  'Vehicle Expenses > Repairs',
+  'Vehicle Expenses > Licence',
+  'Vehicle Expenses > Others',
+  'Subscriptions',
+  'Meter Rental',
+  'Tools / P-Clothing',
+  'Accountancy / VAT',
+  'Office Accommodation',
+  'IT, Equipment or Repairs',
+  'Websites / Software',
+  'Telephone / Postage',
+  'Mobile Phone',
+  'Travelling / Subsistence',
+  'Health Insurance',
+  'Clerical Assistance',
+  'Printing / Stationery',
+  'Advert & Promotions',
+  'Education',
+  'Bank Charges',
+  'Charity Donations',
+  'HP Interest',
+  'HP Payment',
+];
+
 interface TransactionsPageProps {
   scope: AccountScope;
   masterCategories: string[];
@@ -41,6 +73,8 @@ interface TransactionsPageProps {
   financialYears: string[];
   savedFilters: Record<string, FilterPreset>;
   onSavedFiltersChange: (presets: Record<string, FilterPreset>) => void;
+  settings: AppSettings;
+  onSettingsUpdated: (settings: AppSettings) => void;
   initialFilters?: TransactionsFilterHandoff | null;
   onClearInitialFilters?: () => void;
 }
@@ -52,6 +86,8 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
   financialYears,
   savedFilters,
   onSavedFiltersChange,
+  settings,
+  onSettingsUpdated,
   initialFilters,
   onClearInitialFilters,
 }) => {
@@ -110,6 +146,104 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
 
   // Save indicator / status
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
+
+  // Self-Assessment Sheet Mapping state
+  const [showSheetMapping, setShowSheetMapping] = useState(false);
+  const [mappingViewMode, setMappingViewMode] = useState<'filtered' | 'all'>('filtered');
+  const [newSaColumn, setNewSaColumn] = useState('');
+  const [savingSheetMapping, setSavingSheetMapping] = useState(false);
+  const [saColumns, setSaColumns] = useState<string[]>(
+    settings.sa_columns ?? DEFAULT_SA_COLUMNS
+  );
+  const [saCategoryMap, setSaCategoryMap] = useState<Record<string, string>>(
+    settings.sa_category_map ?? {}
+  );
+
+  useEffect(() => {
+    setSaColumns(settings.sa_columns ?? DEFAULT_SA_COLUMNS);
+    setSaCategoryMap(settings.sa_category_map ?? {});
+  }, [settings]);
+
+  const saColumnSet = useMemo(() => new Set(saColumns), [saColumns]);
+
+  const unmappedFilteredCategories = useMemo(() => {
+    if (!summary) return [];
+    return summary.by_category
+      .map((c) => c.category)
+      .filter((cat) => {
+        const mapped = saCategoryMap[cat];
+        return !mapped || !saColumnSet.has(mapped);
+      });
+  }, [summary, saCategoryMap, saColumnSet]);
+
+  const mappingCategoriesToDisplay = useMemo(() => {
+    if (mappingViewMode === 'filtered' && summary && summary.by_category.length > 0) {
+      return summary.by_category.map((c) => c.category);
+    }
+    return Array.from(new Set([...masterCategories, ...Object.keys(saCategoryMap)])).sort((a, b) =>
+      a.localeCompare(b)
+    );
+  }, [mappingViewMode, summary, masterCategories, saCategoryMap]);
+
+  const persistSheetSettings = async (patch: Partial<AppSettings>, statusMsg: string) => {
+    setSavingSheetMapping(true);
+    try {
+      const res = await api.updateSettings(scope, patch);
+      onSettingsUpdated(res.settings);
+      setSaveStatus(statusMsg);
+      setTimeout(() => setSaveStatus(null), 2500);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save sheet mapping');
+    } finally {
+      setSavingSheetMapping(false);
+    }
+  };
+
+  const handleMapCategory = async (categoryName: string, columnHeading: string) => {
+    const nextMap = { ...saCategoryMap };
+    if (columnHeading) {
+      nextMap[categoryName] = columnHeading;
+    } else {
+      delete nextMap[categoryName];
+    }
+    setSaCategoryMap(nextMap);
+    await persistSheetSettings({ sa_category_map: nextMap }, `Mapped "${categoryName}"`);
+  };
+
+  const handleAddSaColumn = async () => {
+    const trimmed = newSaColumn.trim();
+    if (!trimmed) return;
+    if (saColumns.includes(trimmed)) {
+      setNewSaColumn('');
+      return;
+    }
+    const nextCols = [...saColumns, trimmed];
+    setSaColumns(nextCols);
+    setNewSaColumn('');
+    await persistSheetSettings({ sa_columns: nextCols }, `Added column "${trimmed}"`);
+  };
+
+  const handleRemoveSaColumn = async (colToRemove: string) => {
+    const nextCols = saColumns.filter((c) => c !== colToRemove);
+    const nextMap = { ...saCategoryMap };
+    for (const [k, v] of Object.entries(nextMap)) {
+      if (v === colToRemove) delete nextMap[k];
+    }
+    setSaColumns(nextCols);
+    setSaCategoryMap(nextMap);
+    await persistSheetSettings(
+      { sa_columns: nextCols, sa_category_map: nextMap },
+      `Removed column "${colToRemove}"`
+    );
+  };
+
+  const handleResetSaColumns = async () => {
+    setSaColumns(DEFAULT_SA_COLUMNS);
+    await persistSheetSettings(
+      { sa_columns: DEFAULT_SA_COLUMNS },
+      'Reset sheet columns to defaults'
+    );
+  };
 
   // Preset management modal / state
   const [selectedPresetName, setSelectedPresetName] = useState('');
@@ -673,6 +807,44 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
     months,
   ]);
 
+  const exportSheetUrl = useMemo(() => {
+    let isExceptionalParam: boolean | undefined = undefined;
+    if (oneOffFilter === 'One-Off') isExceptionalParam = true;
+    if (oneOffFilter === 'Regular') isExceptionalParam = false;
+
+    let isSubscriptionParam: boolean | undefined = undefined;
+    if (subscriptionFilter === 'Subscriptions') isSubscriptionParam = true;
+    if (subscriptionFilter === 'Non-Subscriptions') isSubscriptionParam = false;
+
+    return api.getExportSheetUrl(scope, {
+      search,
+      notes,
+      bank,
+      category: 'All',
+      categories: selectedCategories,
+      transaction_type: transactionType,
+      financial_year: financialYear,
+      date_from: dateFrom,
+      date_to: dateTo,
+      months,
+      is_exceptional: isExceptionalParam,
+      is_subscription: isSubscriptionParam,
+    });
+  }, [
+    scope,
+    search,
+    notes,
+    bank,
+    selectedCategories,
+    transactionType,
+    oneOffFilter,
+    subscriptionFilter,
+    financialYear,
+    dateFrom,
+    dateTo,
+    months,
+  ]);
+
   const totalPages = Math.max(1, Math.ceil(totalRows / pageSize));
 
   return (
@@ -698,6 +870,36 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
               <span>{saveStatus}</span>
             </div>
           )}
+
+          <button
+            type="button"
+            onClick={() => setShowSheetMapping((v) => !v)}
+            title="Map app categories to your Self-Assessment spreadsheet columns"
+            className={`flex items-center gap-2 px-3 py-2 text-xs font-medium rounded-lg border shadow-sm transition-colors ${
+              showSheetMapping
+                ? 'bg-amber-500/15 dark:bg-amber-900/30 text-amber-800 dark:text-amber-200 border-amber-500/40 dark:border-amber-700/60'
+                : 'bg-white dark:bg-[#1b262c] hover:bg-[#eef2f5] dark:hover:bg-slate-700/60 text-[#121a21] dark:text-slate-200 border-[#d6dfe5] dark:border-slate-700/50'
+            }`}
+          >
+            <TableProperties className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+            <span>Sheet Mapping</span>
+            {unmappedFilteredCategories.length > 0 && (
+              <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/40">
+                {unmappedFilteredCategories.length} unmapped
+              </span>
+            )}
+          </button>
+
+          <a
+            href={exportSheetUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Download filtered rows laid out to match your Self-Assessment spreadsheet columns"
+            className="flex items-center gap-2 px-3 py-2 text-xs font-medium rounded-lg bg-white dark:bg-[#1b262c] hover:bg-[#eef2f5] dark:hover:bg-slate-700/60 text-[#121a21] dark:text-slate-200 border border-[#d6dfe5] dark:border-slate-700/50 shadow-sm transition-colors"
+          >
+            <FileSpreadsheet className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+            <span>Export Sheet CSV</span>
+          </a>
 
           <a
             href={exportSummaryUrl}
@@ -730,6 +932,185 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Self-Assessment Sheet Column Mapping Panel */}
+      {showSheetMapping && (
+        <div className="bg-white dark:bg-[#1b262c] border border-amber-500/40 dark:border-amber-700/50 rounded-xl p-4 sm:p-5 space-y-4 shadow-sm">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#d6dfe5] dark:border-slate-700/50 pb-3">
+            <div>
+              <h2 className="text-sm font-semibold text-[#121a21] dark:text-slate-100 flex items-center gap-2">
+                <TableProperties className="w-4 h-4 text-amber-500" />
+                <span>Self-Assessment Sheet Column Mapping</span>
+                {savingSheetMapping && (
+                  <span className="text-[11px] font-normal text-amber-500">Saving...</span>
+                )}
+              </h2>
+              <p className="text-xs text-[#485b69] dark:text-slate-400 mt-0.5">
+                Assign each app category to a column in your spreadsheet.{' '}
+                <strong>Export Sheet CSV</strong> outputs{' '}
+                <code className="text-[11px]">Date, Description, Total</code> followed by these
+                columns (refunds subtracted as negative amounts).
+              </p>
+            </div>
+            <div className="flex items-center gap-2 self-start sm:self-center">
+              <div className="inline-flex rounded-lg border border-[#d6dfe5] dark:border-slate-700 overflow-hidden text-xs">
+                <button
+                  type="button"
+                  onClick={() => setMappingViewMode('filtered')}
+                  className={`px-2.5 py-1.5 font-medium transition-colors ${
+                    mappingViewMode === 'filtered'
+                      ? 'bg-cyan-600 text-white'
+                      : 'bg-[#eef2f5] dark:bg-[#263238] text-[#485b69] dark:text-slate-300 hover:text-[#121a21] dark:hover:text-white'
+                  }`}
+                >
+                  Filtered ({summary?.by_category.length ?? 0})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMappingViewMode('all')}
+                  className={`px-2.5 py-1.5 font-medium transition-colors ${
+                    mappingViewMode === 'all'
+                      ? 'bg-cyan-600 text-white'
+                      : 'bg-[#eef2f5] dark:bg-[#263238] text-[#485b69] dark:text-slate-300 hover:text-[#121a21] dark:hover:text-white'
+                  }`}
+                >
+                  All Categories ({masterCategories.length})
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSheetMapping(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-700/50 transition-colors"
+                title="Close mapping panel"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {unmappedFilteredCategories.length > 0 && (
+            <div className="p-3 rounded-lg bg-amber-500/10 dark:bg-amber-950/30 border border-amber-500/30 dark:border-amber-700/50 flex items-start gap-2.5 text-xs text-amber-800 dark:text-amber-200">
+              <AlertTriangle className="w-4 h-4 text-amber-500 flex-shrink-0 mt-0.5" />
+              <div>
+                <span className="font-semibold">
+                  {unmappedFilteredCategories.length} filtered{' '}
+                  {unmappedFilteredCategories.length === 1 ? 'category is' : 'categories are'}{' '}
+                  unmapped:
+                </span>{' '}
+                {unmappedFilteredCategories.join(', ')}. Their amounts will be placed in a trailing{' '}
+                <code className="font-mono font-semibold">Unmapped</code> column so nothing goes
+                missing.
+              </div>
+            </div>
+          )}
+
+          {/* Category -> Sheet Column Grid */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-72 overflow-y-auto pr-1">
+            {mappingCategoriesToDisplay.map((cat) => {
+              const currentCol = saCategoryMap[cat] || '';
+              const isMapped = Boolean(currentCol && saColumnSet.has(currentCol));
+              return (
+                <div
+                  key={cat}
+                  className={`flex items-center justify-between gap-2 p-2.5 rounded-lg border text-xs ${
+                    isMapped
+                      ? 'bg-[#f4f6f8] dark:bg-[#263238]/70 border-[#d6dfe5] dark:border-slate-700/70'
+                      : 'bg-amber-500/5 dark:bg-amber-950/20 border-amber-500/30 dark:border-amber-800/50'
+                  }`}
+                >
+                  <span
+                    className="font-medium text-[#121a21] dark:text-slate-100 truncate"
+                    title={cat}
+                  >
+                    {cat}
+                  </span>
+                  <select
+                    aria-label={`Map category ${cat} to sheet column`}
+                    value={isMapped ? currentCol : ''}
+                    onChange={(e) => handleMapCategory(cat, e.target.value)}
+                    className="w-44 px-2 py-1 text-xs rounded bg-white dark:bg-[#1b262c] border border-[#d6dfe5] dark:border-slate-600 text-[#121a21] dark:text-slate-200 focus:outline-none focus:border-cyan-500"
+                  >
+                    <option value="">— Unmapped —</option>
+                    {saColumns.map((col) => (
+                      <option key={col} value={col}>
+                        {col}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Sheet Column Headings Editor */}
+          <div className="pt-3 border-t border-[#d6dfe5] dark:border-slate-700/50 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-semibold text-[#121a21] dark:text-slate-200">
+                  Spreadsheet Column Headings ({saColumns.length})
+                </h3>
+                <p className="text-[11px] text-[#485b69] dark:text-slate-400">
+                  Add, remove, or edit headings (e.g.{' '}
+                  <code className="font-mono">Vehicle Expenses &gt; Fuel</code>) to match your
+                  workbook.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleResetSaColumns}
+                className="flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded bg-[#eef2f5] dark:bg-[#263238] hover:bg-[#e2e8f0] dark:hover:bg-slate-700 text-[#485b69] dark:text-slate-300 border border-[#d6dfe5] dark:border-slate-600 transition-colors"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Reset Defaults</span>
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {saColumns.map((col) => (
+                <span
+                  key={col}
+                  className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium bg-[#eef2f5] dark:bg-[#263238] text-[#121a21] dark:text-slate-200 border border-[#d6dfe5] dark:border-slate-700"
+                >
+                  <span>{col}</span>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveSaColumn(col)}
+                    aria-label={`Remove sheet column ${col}`}
+                    className="text-slate-400 hover:text-red-400 transition-colors"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value={newSaColumn}
+                onChange={(e) => setNewSaColumn(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAddSaColumn();
+                  }
+                }}
+                placeholder="New column heading (e.g. Vehicle Expenses > Tolls)"
+                className="flex-1 min-w-[220px] max-w-sm px-2.5 py-1.5 text-xs bg-[#eef2f5] dark:bg-[#263238] border border-[#d6dfe5] dark:border-slate-700 rounded-md text-[#121a21] dark:text-slate-200 focus:outline-none focus:border-cyan-500"
+              />
+              <button
+                type="button"
+                onClick={handleAddSaColumn}
+                disabled={!newSaColumn.trim()}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Column</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Filter Toolbar Card */}
       <div className="bg-white dark:bg-[#1b262c] border border-[#d6dfe5] dark:border-slate-700/50 rounded-xl p-4 space-y-4 shadow-sm">

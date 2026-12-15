@@ -84,6 +84,35 @@ TRUE_INCOME_CATEGORIES = [
     "BE Secondary Salary Wages",
 ]
 
+# Column headings of the owner's Self-Assessment workbook (labels only, no figures).
+# "Group > Name" mirrors a two-row heading such as Vehicle Expenses over Fuel.
+DEFAULT_SA_COLUMNS = [
+    "Stock",
+    "Vehicle Expenses > Fuel",
+    "Vehicle Expenses > Repairs",
+    "Vehicle Expenses > Licence",
+    "Vehicle Expenses > Others",
+    "Subscriptions",
+    "Meter Rental",
+    "Tools / P-Clothing",
+    "Accountancy / VAT",
+    "Office Accommodation",
+    "IT, Equipment or Repairs",
+    "Websites / Software",
+    "Telephone / Postage",
+    "Mobile Phone",
+    "Travelling / Subsistence",
+    "Health Insurance",
+    "Clerical Assistance",
+    "Printing / Stationery",
+    "Advert & Promotions",
+    "Education",
+    "Bank Charges",
+    "Charity Donations",
+    "HP Interest",
+    "HP Payment",
+]
+
 SMART_SUBSCRIPTION_KEYWORDS = [
     "netflix",
     "spotify",
@@ -173,6 +202,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "committed_categories": [],
     "exceptional_categories": [],
     "true_income_categories": list(TRUE_INCOME_CATEGORIES),
+    "sa_columns": list(DEFAULT_SA_COLUMNS),
+    "sa_category_map": {},
     "discretionary_leak_taxonomies": DEFAULT_DISCRETIONARY_TAXONOMIES,
     "committed_presets": {},
     "auto_rules": [],
@@ -384,6 +415,26 @@ def with_default_settings(settings: dict[str, Any] | None, scope: str) -> dict[s
                 seen_inc.add(cat_str)
                 cleaned_inc.append(cat_str)
         merged["true_income_categories"] = cleaned_inc
+
+    if not isinstance(merged.get("sa_columns"), list):
+        merged["sa_columns"] = list(DEFAULT_SA_COLUMNS)
+    else:
+        seen_cols: set[str] = set()
+        cleaned_cols: list[str] = []
+        for col in merged["sa_columns"]:
+            col_str = clean_string(col)
+            if col_str and col_str not in seen_cols:
+                seen_cols.add(col_str)
+                cleaned_cols.append(col_str)
+        merged["sa_columns"] = cleaned_cols
+    raw_map = merged.get("sa_category_map")
+    cleaned_map: dict[str, str] = {}
+    if isinstance(raw_map, dict):
+        for cat_key, col_val in raw_map.items():
+            cat_str, col_str = clean_string(cat_key), clean_string(col_val)
+            if cat_str and col_str:
+                cleaned_map[cat_str] = col_str
+    merged["sa_category_map"] = cleaned_map
 
     sanitized_rules: list[dict[str, Any]] = []
     for r in merged["auto_rules"]:

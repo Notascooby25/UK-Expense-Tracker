@@ -292,6 +292,45 @@ export const api = {
     return `/api/transactions/export-summary?${q.toString()}`;
   },
 
+  getExportSheetUrl(
+    scope: AccountScope,
+    params: {
+      search?: string;
+      notes?: string;
+      bank?: string;
+      category?: string;
+      categories?: string[];
+      transaction_type?: string;
+      financial_year?: string;
+      date_from?: string;
+      date_to?: string;
+      months?: string[];
+      is_exceptional?: boolean;
+      is_subscription?: boolean;
+    }
+  ) {
+    const q = new URLSearchParams({
+      scope,
+      search: params.search || '',
+      notes: params.notes || '',
+      bank: params.bank || 'All',
+      category: params.category || 'All',
+      transaction_type: params.transaction_type || 'Both',
+      financial_year: params.financial_year || 'All',
+      date_from: params.date_from || '',
+      date_to: params.date_to || '',
+    });
+    if (params.is_exceptional !== undefined) {
+      q.append('is_exceptional', String(params.is_exceptional));
+    }
+    if (params.is_subscription !== undefined) {
+      q.append('is_subscription', String(params.is_subscription));
+    }
+    (params.categories || []).forEach((c) => q.append('categories', c));
+    (params.months || []).forEach((m) => q.append('months', m));
+    return `/api/transactions/export-sheet?${q.toString()}`;
+  },
+
   createTransaction(
     scope: AccountScope,
     payload: {

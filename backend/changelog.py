@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from typing import Any
 
-APP_VERSION = "0.8.11"
+APP_VERSION = "0.8.12"
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _BUILD_ID_FILE = os.path.join(_REPO_ROOT, ".build_id")
@@ -31,6 +31,15 @@ def get_build_id() -> str:
 
 
 CHANGELOG: list[dict[str, Any]] = [
+    {
+        "version": "0.8.12",
+        "date": "15 Dec 2026",
+        "title": "Self-Assessment Sheet Column Mapping & Paste-Ready Export",
+        "changes": [
+            "Added a Sheet Mapping panel on Transactions to map your app categories to your Self-Assessment spreadsheet columns and customise column headings.",
+            "Added Export Sheet CSV on Transactions to download filtered rows laid out as Date, Description, Total, and one column per spreadsheet heading (with refunds subtracted and any unmapped categories placed in an Unmapped column with a warning).",
+        ],
+    },
     {
         "version": "0.8.11",
         "date": "15 Dec 2026",
