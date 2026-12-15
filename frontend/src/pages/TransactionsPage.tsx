@@ -2,12 +2,14 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import {
   Search,
   Download,
+  FileSpreadsheet,
   Filter,
   Save,
   Trash2,
   ChevronLeft,
   ChevronRight,
   ChevronDown,
+  ChevronUp,
   CheckCircle2,
   RefreshCw,
   X,
@@ -20,8 +22,17 @@ import {
   AccountScope,
   FilterPreset,
   TransactionRow,
+  TransactionSummary,
   TransactionsFilterHandoff,
 } from '../types';
+
+function formatGBP(val: number): string {
+  const absStr = Math.abs(val).toLocaleString('en-GB', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  return val < 0 ? `-£${absStr}` : `£${absStr}`;
+}
 
 interface TransactionsPageProps {
   scope: AccountScope;
@@ -66,6 +77,13 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
     if (initialFilters?.is_exceptional === false) return 'Regular';
     return 'All';
   });
+  const [subscriptionFilter, setSubscriptionFilter] = useState<
+    'All' | 'Subscriptions' | 'Non-Subscriptions'
+  >(() => {
+    if (initialFilters?.is_subscription === true) return 'Subscriptions';
+    if (initialFilters?.is_subscription === false) return 'Non-Subscriptions';
+    return 'All';
+  });
   const [financialYear, setFinancialYear] = useState(initialFilters?.financial_year || 'All');
   const [dateFrom, setDateFrom] = useState(initialFilters?.date_from || '');
   const [dateTo, setDateTo] = useState(initialFilters?.date_to || '');
@@ -78,6 +96,11 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
 
   // Data states
   const [rows, setRows] = useState<TransactionRow[]>([]);
+  const [summary, setSummary] = useState<TransactionSummary | null>(null);
+  const [showCategoryBreakdown, setShowCategoryBreakdown] = useState(() =>
+    Boolean(initialFilters?.category && initialFilters.category !== 'All')
+  );
+  const prevSelectedCountRef = useRef(selectedCategories.length);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -96,6 +119,14 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
   // Bulk action values
   const [bulkCategory, setBulkCategory] = useState('');
   const [bulkType, setBulkType] = useState('');
+
+  // Auto-expand category totals table when selecting categories (e.g. for Self-Assessment)
+  useEffect(() => {
+    if (selectedCategories.length > 0 && prevSelectedCountRef.current === 0) {
+      setShowCategoryBreakdown(true);
+    }
+    prevSelectedCountRef.current = selectedCategories.length;
+  }, [selectedCategories.length]);
 
   // Close category dropdown on outside click
   useEffect(() => {
@@ -134,6 +165,11 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
         setOneOffFilter('One-Off');
       } else if (initialFilters.is_exceptional === false) {
         setOneOffFilter('Regular');
+      }
+      if (initialFilters.is_subscription === true) {
+        setSubscriptionFilter('Subscriptions');
+      } else if (initialFilters.is_subscription === false) {
+        setSubscriptionFilter('Non-Subscriptions');
       }
       setCurrentPage(1);
       setSelectedIds(new Set());
@@ -184,6 +220,10 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
       if (oneOffFilter === 'One-Off') isExceptionalParam = true;
       if (oneOffFilter === 'Regular') isExceptionalParam = false;
 
+      let isSubscriptionParam: boolean | undefined = undefined;
+      if (subscriptionFilter === 'Subscriptions') isSubscriptionParam = true;
+      if (subscriptionFilter === 'Non-Subscriptions') isSubscriptionParam = false;
+
       const res = await api.getTransactions(scope, {
         search,
         notes,
@@ -196,11 +236,13 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
         date_to: dateTo,
         months,
         is_exceptional: isExceptionalParam,
+        is_subscription: isSubscriptionParam,
         limit: pageSize,
         offset,
       });
       setRows(res.rows);
       setTotalRows(res.total);
+      setSummary(res.summary || null);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to load transactions';
       setError(msg);
@@ -217,6 +259,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
     selectedCategories,
     transactionType,
     oneOffFilter,
+    subscriptionFilter,
     financialYear,
     dateFrom,
     dateTo,
@@ -243,6 +286,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
     setCategoryDropdownOpen(false);
     setTransactionType('Both');
     setOneOffFilter('All');
+    setSubscriptionFilter('All');
     setFinancialYear('All');
     setDateFrom('');
     setDateTo('');
@@ -261,9 +305,13 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
     if (p.is_exceptional === true) setOneOffFilter('One-Off');
     else if (p.is_exceptional === false) setOneOffFilter('Regular');
     else setOneOffFilter('All');
+    if (p.is_subscription === true) setSubscriptionFilter('Subscriptions');
+    else if (p.is_subscription === false) setSubscriptionFilter('Non-Subscriptions');
+    else setSubscriptionFilter('All');
     if (p.fy !== undefined) setFinancialYear(p.fy);
     if (p.cats && Array.isArray(p.cats)) {
       setSelectedCategories(p.cats);
+      if (p.cats.length > 0) setShowCategoryBreakdown(true);
     } else {
       setSelectedCategories([]);
     }
@@ -286,6 +334,12 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
         type: transactionType,
         is_exceptional:
           oneOffFilter === 'One-Off' ? true : oneOffFilter === 'Regular' ? false : undefined,
+        is_subscription:
+          subscriptionFilter === 'Subscriptions'
+            ? true
+            : subscriptionFilter === 'Non-Subscriptions'
+              ? false
+              : undefined,
         fy: financialYear,
         cats: selectedCategories,
         merchant: search,
@@ -542,11 +596,15 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
     }
   };
 
-  // CSV Export URL
+  // CSV Export URLs
   const exportUrl = useMemo(() => {
     let isExceptionalParam: boolean | undefined = undefined;
     if (oneOffFilter === 'One-Off') isExceptionalParam = true;
     if (oneOffFilter === 'Regular') isExceptionalParam = false;
+
+    let isSubscriptionParam: boolean | undefined = undefined;
+    if (subscriptionFilter === 'Subscriptions') isSubscriptionParam = true;
+    if (subscriptionFilter === 'Non-Subscriptions') isSubscriptionParam = false;
 
     return api.getExportUrl(scope, {
       search,
@@ -560,6 +618,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
       date_to: dateTo,
       months,
       is_exceptional: isExceptionalParam,
+      is_subscription: isSubscriptionParam,
     });
   }, [
     scope,
@@ -569,6 +628,45 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
     selectedCategories,
     transactionType,
     oneOffFilter,
+    subscriptionFilter,
+    financialYear,
+    dateFrom,
+    dateTo,
+    months,
+  ]);
+
+  const exportSummaryUrl = useMemo(() => {
+    let isExceptionalParam: boolean | undefined = undefined;
+    if (oneOffFilter === 'One-Off') isExceptionalParam = true;
+    if (oneOffFilter === 'Regular') isExceptionalParam = false;
+
+    let isSubscriptionParam: boolean | undefined = undefined;
+    if (subscriptionFilter === 'Subscriptions') isSubscriptionParam = true;
+    if (subscriptionFilter === 'Non-Subscriptions') isSubscriptionParam = false;
+
+    return api.getExportSummaryUrl(scope, {
+      search,
+      notes,
+      bank,
+      category: 'All',
+      categories: selectedCategories,
+      transaction_type: transactionType,
+      financial_year: financialYear,
+      date_from: dateFrom,
+      date_to: dateTo,
+      months,
+      is_exceptional: isExceptionalParam,
+      is_subscription: isSubscriptionParam,
+    });
+  }, [
+    scope,
+    search,
+    notes,
+    bank,
+    selectedCategories,
+    transactionType,
+    oneOffFilter,
+    subscriptionFilter,
     financialYear,
     dateFrom,
     dateTo,
@@ -593,13 +691,24 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           {saveStatus && (
             <div className="flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 dark:bg-emerald-950/40 border border-emerald-500/30 dark:border-emerald-800/60 rounded-md">
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>{saveStatus}</span>
             </div>
           )}
+
+          <a
+            href={exportSummaryUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Download per-category totals CSV for Self-Assessment"
+            className="flex items-center gap-2 px-3 py-2 text-xs font-medium rounded-lg bg-white dark:bg-[#1b262c] hover:bg-[#eef2f5] dark:hover:bg-slate-700/60 text-[#121a21] dark:text-slate-200 border border-[#d6dfe5] dark:border-slate-700/50 shadow-sm transition-colors"
+          >
+            <FileSpreadsheet className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+            <span>Export Summary CSV</span>
+          </a>
 
           <a
             href={exportUrl}
@@ -670,7 +779,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
         </div>
 
         {/* Filter Inputs Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
           {/* Merchant Search */}
           <div className="space-y-1">
             <label className="text-[11px] font-medium text-slate-400">Merchant / Name</label>
@@ -865,6 +974,25 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
             </select>
           </div>
 
+          {/* Subscriptions */}
+          <div className="space-y-1">
+            <label className="text-[11px] font-medium text-slate-400">Subscriptions</label>
+            <select
+              value={subscriptionFilter}
+              onChange={(e) =>
+                handleFilterChange(
+                  setSubscriptionFilter as (v: string) => void,
+                  e.target.value
+                )
+              }
+              className="w-full px-2.5 py-1.5 text-xs bg-[#263238] border border-slate-700 rounded-md text-slate-200 focus:outline-none focus:border-cyan-500"
+            >
+              <option value="All">All Transactions</option>
+              <option value="Subscriptions">Subscriptions Only</option>
+              <option value="Non-Subscriptions">Non-Subscriptions</option>
+            </select>
+          </div>
+
           {/* Financial Year */}
           <div className="space-y-1">
             <label className="text-[11px] font-medium text-slate-400">Financial Year</label>
@@ -883,9 +1011,9 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
           </div>
 
           {/* Date Range */}
-          <div className="space-y-1">
+          <div className="space-y-1 sm:col-span-2 lg:col-span-2">
             <label className="text-[11px] font-medium text-slate-400">Date Range</label>
-            <div className="grid grid-cols-2 gap-1">
+            <div className="grid grid-cols-2 gap-1.5">
               <input
                 type="date"
                 value={dateFrom}
@@ -893,7 +1021,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                   setMonths([]);
                   handleFilterChange(setDateFrom, e.target.value);
                 }}
-                className="w-full px-1.5 py-1.5 text-[11px] bg-[#263238] border border-slate-700 rounded-md text-slate-200 focus:outline-none focus:border-cyan-500"
+                className="w-full px-2 py-1.5 text-xs bg-[#263238] border border-slate-700 rounded-md text-slate-200 focus:outline-none focus:border-cyan-500"
                 title="Date From"
               />
               <input
@@ -903,7 +1031,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                   setMonths([]);
                   handleFilterChange(setDateTo, e.target.value);
                 }}
-                className="w-full px-1.5 py-1.5 text-[11px] bg-[#263238] border border-slate-700 rounded-md text-slate-200 focus:outline-none focus:border-cyan-500"
+                className="w-full px-2 py-1.5 text-xs bg-[#263238] border border-slate-700 rounded-md text-slate-200 focus:outline-none focus:border-cyan-500"
                 title="Date To"
               />
             </div>
@@ -928,6 +1056,30 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
             >
               <X className="w-3 h-3" />
               <span>Clear nature filter</span>
+            </button>
+          </div>
+        )}
+
+        {subscriptionFilter !== 'All' && (
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-700/40 text-xs text-amber-300">
+            <span>
+              Filtered to{' '}
+              <strong className="font-semibold">
+                {subscriptionFilter === 'Subscriptions'
+                  ? 'Subscriptions Only'
+                  : 'Non-Subscription Transactions'}
+              </strong>
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setSubscriptionFilter('All');
+                setCurrentPage(1);
+              }}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
+            >
+              <X className="w-3 h-3" />
+              <span>Clear subscription filter</span>
             </button>
           </div>
         )}
@@ -971,6 +1123,140 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
           </div>
         )}
       </div>
+
+      {/* Filtered Totals & Self-Assessment Category Summary */}
+      {summary && totalRows > 0 && (
+        <div className="bg-white dark:bg-[#1b262c] border border-[#d6dfe5] dark:border-slate-700/50 rounded-xl p-4 shadow-sm space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-4 text-xs">
+              <div>
+                <div className="text-[11px] text-[#485b69] dark:text-slate-400">
+                  Matching Rows
+                </div>
+                <div className="font-bold text-sm text-[#121a21] dark:text-slate-100 tabular-nums">
+                  {totalRows.toLocaleString()}
+                </div>
+              </div>
+
+              <div className="h-7 w-px bg-[#d6dfe5] dark:bg-slate-700/60" />
+
+              <div>
+                <div className="text-[11px] text-[#485b69] dark:text-slate-400">Expenses</div>
+                <div className="font-bold text-sm text-[#ff5252] tabular-nums">
+                  {formatGBP(summary.expense_total)}
+                </div>
+              </div>
+
+              <div className="h-7 w-px bg-[#d6dfe5] dark:bg-slate-700/60" />
+
+              <div>
+                <div className="text-[11px] text-[#485b69] dark:text-slate-400">
+                  Income / Refunds
+                </div>
+                <div className="font-bold text-sm text-[#2ecc71] tabular-nums">
+                  {formatGBP(summary.income_total)}
+                </div>
+              </div>
+
+              <div className="h-7 w-px bg-[#d6dfe5] dark:bg-slate-700/60" />
+
+              <div>
+                <div className="text-[11px] text-[#485b69] dark:text-slate-400">
+                  {transactionType === 'Income' ? 'Net Income' : 'Net Spend'}
+                </div>
+                <div className="font-bold text-sm text-cyan-600 dark:text-cyan-300 tabular-nums">
+                  {formatGBP(
+                    transactionType === 'Income' ? summary.net_income : summary.net_expense
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {summary.by_category.length > 0 && (
+              <button
+                type="button"
+                aria-expanded={showCategoryBreakdown}
+                onClick={() => setShowCategoryBreakdown((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[#eef2f5] dark:bg-[#263238] hover:bg-[#e1e7ec] dark:hover:bg-slate-700/60 text-[#121a21] dark:text-slate-200 border border-[#d6dfe5] dark:border-slate-700 transition-colors"
+              >
+                <span>
+                  Category Breakdown ({summary.by_category.length})
+                </span>
+                {showCategoryBreakdown ? (
+                  <ChevronUp className="w-3.5 h-3.5 text-cyan-500" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5 text-cyan-500" />
+                )}
+              </button>
+            )}
+          </div>
+
+          {showCategoryBreakdown && summary.by_category.length > 0 && (
+            <div className="border border-[#d6dfe5] dark:border-slate-700/60 rounded-lg overflow-x-auto max-h-64">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-[#eef2f5] dark:bg-[#263238]/90 text-[11px] uppercase tracking-wider text-[#485b69] dark:text-slate-400 border-b border-[#d6dfe5] dark:border-slate-700/60 sticky top-0">
+                  <tr>
+                    <th className="py-2 px-3 min-w-[150px]">Category</th>
+                    <th className="py-2 px-3 text-right w-24">Transactions</th>
+                    <th className="py-2 px-3 text-right w-32">Expenses (£)</th>
+                    <th className="py-2 px-3 text-right w-36">Refunds / Income (£)</th>
+                    <th className="py-2 px-3 text-right w-32">
+                      {transactionType === 'Income' ? 'Net Income (£)' : 'Net Spend (£)'}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#d6dfe5] dark:divide-slate-800/60 font-mono">
+                  {summary.by_category.map((item) => (
+                    <tr
+                      key={item.category}
+                      className="hover:bg-[#f4f6f8] dark:hover:bg-slate-800/40 transition-colors"
+                    >
+                      <td className="py-1.5 px-3 font-sans font-medium text-[#121a21] dark:text-slate-100">
+                        {item.category}
+                      </td>
+                      <td className="py-1.5 px-3 text-right text-[#485b69] dark:text-slate-300 tabular-nums">
+                        {item.count}
+                      </td>
+                      <td className="py-1.5 px-3 text-right text-[#ff5252] tabular-nums">
+                        {formatGBP(item.expenses)}
+                      </td>
+                      <td className="py-1.5 px-3 text-right text-[#2ecc71] tabular-nums">
+                        {formatGBP(item.income_or_refunds)}
+                      </td>
+                      <td className="py-1.5 px-3 text-right font-semibold text-cyan-700 dark:text-cyan-300 tabular-nums">
+                        {formatGBP(
+                          transactionType === 'Income' ? item.net_income : item.net_expense
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot className="bg-[#eef2f5] dark:bg-[#263238]/90 border-t border-[#d6dfe5] dark:border-slate-700 font-mono text-xs font-bold">
+                  <tr>
+                    <td className="py-2 px-3 font-sans text-[#121a21] dark:text-slate-100">
+                      TOTAL ({summary.by_category.length} categories)
+                    </td>
+                    <td className="py-2 px-3 text-right text-[#121a21] dark:text-slate-100 tabular-nums">
+                      {totalRows}
+                    </td>
+                    <td className="py-2 px-3 text-right text-[#ff5252] tabular-nums">
+                      {formatGBP(summary.expense_total)}
+                    </td>
+                    <td className="py-2 px-3 text-right text-[#2ecc71] tabular-nums">
+                      {formatGBP(summary.income_total)}
+                    </td>
+                    <td className="py-2 px-3 text-right text-cyan-700 dark:text-cyan-300 tabular-nums">
+                      {formatGBP(
+                        transactionType === 'Income' ? summary.net_income : summary.net_expense
+                      )}
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Error Notice */}
       {error && (

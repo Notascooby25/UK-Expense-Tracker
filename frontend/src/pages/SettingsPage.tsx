@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Settings,
   Sliders,
@@ -15,9 +15,19 @@ import {
   Activity,
   ShieldCheck,
   Zap,
+  TrendingUp,
 } from 'lucide-react';
 import { api } from '../api';
 import { AccountScope, AppSettings, AutoRule, StartupHealth } from '../types';
+
+const DEFAULT_TRUE_INCOME_CATEGORIES = [
+  'Income',
+  'Salary',
+  'Wages',
+  'Interest',
+  'Bonus',
+  'BE Secondary Salary Wages',
+];
 
 interface SettingsPageProps {
   scope: AccountScope;
@@ -71,6 +81,22 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [exceptionalCategories, setExceptionalCategories] = useState<string[]>(
     settings.exceptional_categories || []
   );
+
+  // True Income categories state
+  const [trueIncomeCategories, setTrueIncomeCategories] = useState<string[]>(
+    settings.true_income_categories ?? DEFAULT_TRUE_INCOME_CATEGORIES
+  );
+
+  useEffect(() => {
+    setRules(settings.auto_rules || []);
+    setCommittedCategories(settings.committed_categories || []);
+    setExceptionalCategories(settings.exceptional_categories || []);
+    setTrueIncomeCategories(settings.true_income_categories ?? DEFAULT_TRUE_INCOME_CATEGORIES);
+    setCustomCategories(settings.custom_categories || []);
+    setCustomBanks(settings.custom_banks || []);
+    setMonzoSheetUrl(settings.monzo_sheet_url || '');
+    setMonzoSheetWorksheet(settings.monzo_sheet_worksheet || '');
+  }, [settings]);
 
   // Custom categories & banks state
   const [customCategoryInput, setCustomCategoryInput] = useState('');
@@ -273,6 +299,20 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     await persistSettings({ exceptional_categories: next });
   };
 
+  // True Income category toggle
+  const handleToggleTrueIncomeCategory = async (cat: string) => {
+    const next = trueIncomeCategories.includes(cat)
+      ? trueIncomeCategories.filter((c) => c !== cat)
+      : [...trueIncomeCategories, cat];
+
+    setTrueIncomeCategories(next);
+    await persistSettings({ true_income_categories: next });
+  };
+
+  const allIncomeSelectableCategories = Array.from(
+    new Set([...masterCategories, ...trueIncomeCategories])
+  ).sort((a, b) => a.localeCompare(b));
+
   // Custom categories & banks
   const handleAddCustomCategory = async () => {
     const trimmed = customCategoryInput.trim();
@@ -346,7 +386,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       )}
 
       {/* Navigation Tabs */}
-      <div className="flex items-center gap-2 border-b border-[#d6dfe5] dark:border-slate-700/60 pb-px">
+      <div className="flex flex-wrap items-center gap-2 border-b border-[#d6dfe5] dark:border-slate-700/60 pb-px">
         <button
           onClick={() => setActiveTab('rules')}
           className={`flex items-center gap-2 px-4 py-2.5 text-xs font-medium border-b-2 transition-colors ${
@@ -368,7 +408,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           }`}
         >
           <ShieldCheck className="w-3.5 h-3.5" />
-          <span>Committed & Exceptional Spend</span>
+          <span>Committed, One-Off & Income</span>
         </button>
 
         <button
@@ -774,6 +814,39 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   >
                     <span className="font-medium truncate">{cat}</span>
                     {isExceptional && <Check className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* True Income Categories */}
+          <div className="bg-[#1b262c] border border-emerald-800/40 rounded-lg p-5 space-y-4">
+            <div>
+              <h2 className="text-sm font-semibold text-emerald-200 flex items-center gap-2">
+                <TrendingUp className="w-4 h-4 text-emerald-400" />
+                <span>True Income Categories</span>
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Mark categories whose incoming payments represent genuine earnings (e.g. <em>Salary</em>, <em>Self-Employment</em>, <em>Client Invoices</em>, <em>Rental Income</em>). Incoming transactions in any other expense category are treated as refunds and subtracted from spending instead of inflating income.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 pt-2">
+              {allIncomeSelectableCategories.map((cat) => {
+                const isTrueIncome = trueIncomeCategories.includes(cat);
+                return (
+                  <button
+                    key={cat}
+                    onClick={() => handleToggleTrueIncomeCategory(cat)}
+                    className={`flex items-center justify-between p-2.5 rounded-lg border text-xs text-left transition-colors ${
+                      isTrueIncome
+                        ? 'bg-emerald-950/50 border-emerald-700/70 text-emerald-200 font-semibold shadow-sm'
+                        : 'bg-[#263238] border-slate-700 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <span className="font-medium truncate">{cat}</span>
+                    {isTrueIncome && <Check className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />}
                   </button>
                 );
               })}
