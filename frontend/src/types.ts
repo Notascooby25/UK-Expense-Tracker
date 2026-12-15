@@ -16,6 +16,8 @@ export interface AppSettings {
   committed_categories: string[];
   exceptional_categories?: string[];
   true_income_categories?: string[];
+  sa_columns?: string[];
+  sa_category_map?: Record<string, string>;
   committed_presets: Record<string, string[]>;
   auto_rules: AutoRule[];
   monzo_sheet_url: string;
