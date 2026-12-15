@@ -34,7 +34,7 @@ services:
   watchtower:
     image: containrrr/watchtower:latest
     container_name: watchtower_expense_tracker
-    command: --label-enable --cleanup --interval 300 --scope expense_tracker
+    command: --label-enable --cleanup --interval 900 --scope expense_tracker
     environment:
       - DOCKER_API_VERSION=1.40
       - WATCHTOWER_SCOPE=expense_tracker

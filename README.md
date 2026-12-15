@@ -117,7 +117,7 @@ How it works:
 
 - Push commit to `main`/`master`
 - GitHub Actions publishes a new GHCR image (`latest` + SHA)
-- Watchtower checks every 5 minutes (`--interval 300`)
+- Watchtower checks every 15 minutes (`--interval 900`)
 - If a newer `latest` image exists, Watchtower pulls and recreates the app container automatically
 
 Start/update production stack:
