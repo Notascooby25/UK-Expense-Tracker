@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from typing import Any
 
-APP_VERSION = "0.8.13"
+APP_VERSION = "0.8.14"
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _BUILD_ID_FILE = os.path.join(_REPO_ROOT, ".build_id")
@@ -31,6 +31,17 @@ def get_build_id() -> str:
 
 
 CHANGELOG: list[dict[str, Any]] = [
+    {
+        "version": "0.8.14",
+        "date": "2026-12-16",
+        "title": "Self-Assessment Parking Column, Refund Netting & Empty-Column Pruning",
+        "items": [
+            "Added a separate Vehicle Expenses > Parking column so parking costs stay distinct from MOT, tax, and other vehicle expenses.",
+            "Export Sheet (.xlsx) now includes only expense and income columns that have non-zero figures, keeping Sheet 1 and the Accounts tab aligned.",
+            "Refunds (Income rows) in expense-mapped categories such as BE Phone/Net are now subtracted directly from that expense column instead of appearing under Other Income.",
+            "Fixed template SUM formulas that skipped April (row 8) on Charity Donations and other columns, plus fixed Sheet 2 Accounts formula links.",
+        ],
+    },
     {
         "version": "0.8.13",
         "date": "2026-12-16",

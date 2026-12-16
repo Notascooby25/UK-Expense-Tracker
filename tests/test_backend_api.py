@@ -1055,6 +1055,7 @@ def test_self_assessment_sheet_mapping_and_export(api_env):
     boot = client.get("/api/bootstrap?scope=Personal").json()
     sa_cols = boot["settings"]["sa_columns"]
     assert "Vehicle Expenses > Fuel" in sa_cols
+    assert "Vehicle Expenses > Parking" in sa_cols
     assert "Websites/ Software" in sa_cols
     assert "IT Equipment or Repairs" in sa_cols
     assert "Sales" in sa_cols
@@ -1141,9 +1142,14 @@ def test_self_assessment_sheet_mapping_and_export(api_env):
     assert ws["C4"].value.strftime("%Y-%m-%d") == "2026-04-05"
     assert ws["A8"].value.strftime("%Y-%m-%d") == "2025-04-01"
     assert ws["A20"].value.strftime("%Y-%m-%d") == "2026-04-01"
+    # Only columns with figures are kept: Fuel -> E, Websites/Software -> F
+    assert ws["E7"].value == "Fuel"
+    assert ws["F7"].value == "Software"
+    assert ws["G7"].value is None
     # Jan 2026 is slot 9 -> expense row 17, income row 39
-    assert ws["F17"].value == 60.00
-    assert ws["P17"].value == 25.00
+    assert ws["E17"].value == 60.00
+    assert ws["F17"].value == 25.00
+    assert ws["D17"].value == "=SUM(E17:F17)"
     assert ws["E39"].value == 175.00
     assert ws["F39"].value == 3050.00
-
+    assert ws["G29"].value is None

@@ -40,30 +40,26 @@ function formatGBP(val: number): string {
 }
 
 const DEFAULT_SA_COLUMNS = [
-  'Stock',
   'Vehicle Expenses > Fuel',
   'Vehicle Expenses > Repairs',
   'Vehicle Expenses > Licence',
+  'Vehicle Expenses > Parking',
   'Vehicle Expenses > Others',
   'Subscriptions',
-  'Meter Rental',
-  'Tools / P-Clothing',
-  'Accountancy / VAT',
-  'Office Accommodation',
-  'IT, Equipment or Repairs',
-  'Websites / Software',
-  'Telephone / Postage',
+  'Tools/P/Clothing',
+  'Office',
+  'Acctncy / VAT',
+  'IT Equipment or Repairs',
+  'Websites/ Software',
+  'Telephone/Postage',
   'Mobile Phone',
-  'Travelling / Subsistence',
+  'Travelling',
   'Health Insurance',
-  'Clerical Assistance',
   'Printing / Stationery',
-  'Advert & Promotions',
-  'Education',
   'Bank Charges',
-  'Charity Donations',
-  'HP Interest',
-  'HP Payment',
+  'Charity Donation',
+  'Sales',
+  'other',
 ];
 
 interface TransactionsPageProps {
@@ -894,11 +890,11 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
             href={exportSheetUrl}
             target="_blank"
             rel="noopener noreferrer"
-            title="Download filtered rows laid out to match your Self-Assessment spreadsheet columns"
+            title="Download monthly Self-Assessment .xlsx workbook matching your spreadsheet columns"
             className="flex items-center gap-2 px-3 py-2 text-xs font-medium rounded-lg bg-white dark:bg-[#1b262c] hover:bg-[#eef2f5] dark:hover:bg-slate-700/60 text-[#121a21] dark:text-slate-200 border border-[#d6dfe5] dark:border-slate-700/50 shadow-sm transition-colors"
           >
             <FileSpreadsheet className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-            <span>Export Sheet CSV</span>
+            <span>Export Sheet (.xlsx)</span>
           </a>
 
           <a
@@ -947,9 +943,8 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
               </h2>
               <p className="text-xs text-[#485b69] dark:text-slate-400 mt-0.5">
                 Assign each app category to a column in your spreadsheet.{' '}
-                <strong>Export Sheet CSV</strong> outputs{' '}
-                <code className="text-[11px]">Date, Description, Total</code> followed by these
-                columns (refunds subtracted as negative amounts).
+                <strong>Export Sheet (.xlsx)</strong> populates your monthly workbook (netting
+                refunds against mapped expense columns and omitting columns with no figures).
               </p>
             </div>
             <div className="flex items-center gap-2 self-start sm:self-center">
@@ -997,9 +992,10 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                   {unmappedFilteredCategories.length === 1 ? 'category is' : 'categories are'}{' '}
                   unmapped:
                 </span>{' '}
-                {unmappedFilteredCategories.join(', ')}. Their amounts will be placed in a trailing{' '}
-                <code className="font-mono font-semibold">Unmapped</code> column so nothing goes
-                missing.
+                {unmappedFilteredCategories.join(', ')}. Unmapped expense categories are excluded from
+                the <code className="font-mono font-semibold">.xlsx</code> export (unmapped income
+                goes to <code className="font-mono font-semibold">other</code>) — map them below to
+                include them.
               </div>
             </div>
           )}
