@@ -874,11 +874,11 @@ def export_transactions_sheet_csv(
     is_subscription: bool | None = Query(None),
     _user: str = Depends(require_auth),
 ) -> StreamingResponse:
-    """Export filtered rows laid out like the owner's Self-Assessment workbook.
+    """Export filtered rows into the monthly Self-Assessment .xlsx workbook.
 
-    Each row is Date, Description, Total, then one column per configured sheet
-    heading. A row's signed net amount (refunds negative) lands in the column its
-    category is mapped to; unmapped categories go in a trailing Unmapped column.
+    Expense transactions (net of any Income refunds in expense-mapped
+    categories) populate only columns that have non-zero figures, and Income
+    rows populate active income columns.
     """
     norm_scope = normalize_scope(scope)
     df = load_transactions(norm_scope)

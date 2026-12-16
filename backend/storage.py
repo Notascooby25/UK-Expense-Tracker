@@ -90,6 +90,7 @@ DEFAULT_SA_COLUMNS = [
     "Vehicle Expenses > Fuel",
     "Vehicle Expenses > Repairs",
     "Vehicle Expenses > Licence",
+    "Vehicle Expenses > Parking",
     "Vehicle Expenses > Others",
     "Subscriptions",
     "Tools/P/Clothing",
