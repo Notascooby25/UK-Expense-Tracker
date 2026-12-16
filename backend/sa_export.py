@@ -54,7 +54,7 @@ def _resolve_tax_year_bounds(financial_year: str, df: pd.DataFrame) -> tuple[int
 
     # Infer from latest transaction date if financial_year is 'All' or unspecified.
     if not df.empty and "Date" in df.columns:
-        dates = pd.to_datetime(df["Date"], errors="coerce").dropna()
+        dates = pd.to_datetime(df["Date"], dayfirst=True, format="mixed", errors="coerce").dropna()
         if not dates.empty:
             latest = dates.max()
             start_year = latest.year if (latest.month > 4 or (latest.month == 4 and latest.day >= 6)) else latest.year - 1
@@ -107,7 +107,7 @@ def build_self_assessment_xlsx(
 
     if not df.empty:
         ordered = df.copy()
-        ordered["Date"] = pd.to_datetime(ordered["Date"], errors="coerce")
+        ordered["Date"] = pd.to_datetime(ordered["Date"], dayfirst=True, format="mixed", errors="coerce")
         for _, row in ordered.iterrows():
             slot = _tax_year_month_slot(row["Date"], start_year, end_year)
             if slot is None:
