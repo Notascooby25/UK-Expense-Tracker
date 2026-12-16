@@ -899,48 +899,17 @@ def export_transactions_sheet_csv(
         is_exceptional=is_exceptional,
         is_subscription=is_subscription,
     )
-    sheet_cols: list[str] = list(settings.get("sa_columns", []))
-    cat_map: dict[str, str] = dict(settings.get("sa_category_map", {}))
-    col_set = set(sheet_cols)
-    unmapped_label = "Unmapped"
+    from backend.sa_export import build_self_assessment_xlsx
 
-    records: list[dict[str, Any]] = []
-    used_unmapped = False
-    if not filtered.empty:
-        ordered = filtered.copy()
-        ordered["Date"] = pd.to_datetime(ordered["Date"], errors="coerce")
-        ordered = ordered.sort_values("Date", kind="stable")
-        for _, row in ordered.iterrows():
-            amount = float(pd.to_numeric(row["Amount"], errors="coerce") or 0.0)
-            is_income = str(row["Transaction_Type"]).strip() == "Income"
-            net = round(-amount if is_income else amount, 2)
-            cat = clean_string(row["Category"]) or "Uncategorised"
-            target = cat_map.get(cat)
-            if target not in col_set:
-                target = unmapped_label
-                used_unmapped = True
-            rec: dict[str, Any] = {
-                "Date": row["Date"].strftime("%d/%m/%Y") if pd.notna(row["Date"]) else "",
-                "Description": _csv_text_safe(row["Name"]),
-                "Total": net,
-            }
-            rec[target] = net
-            records.append(rec)
-
-    out_cols = ["Date", "Description", "Total", *sheet_cols]
-    if used_unmapped:
-        out_cols.append(unmapped_label)
-    sheet_df = pd.DataFrame(records, columns=out_cols)
-    if records:
-        totals: dict[str, Any] = {"Date": "", "Description": "TOTAL"}
-        for col in out_cols[2:]:
-            totals[col] = round(float(pd.to_numeric(sheet_df[col], errors="coerce").sum()), 2)
-        sheet_df = pd.concat([sheet_df, pd.DataFrame([totals], columns=out_cols)])
-    csv_bytes = sheet_df.to_csv(index=False, encoding="utf-8").encode("utf-8")
+    xlsx_bytes = build_self_assessment_xlsx(
+        filtered,
+        settings,
+        financial_year=financial_year,
+    )
     return StreamingResponse(
-        io.BytesIO(csv_bytes),
-        media_type="text/csv",
-        headers={"Content-Disposition": 'attachment; filename="self_assessment_sheet.csv"'},
+        io.BytesIO(xlsx_bytes),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="self_assessment_sheet.xlsx"'},
     )
 
 

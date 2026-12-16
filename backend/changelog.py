@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from typing import Any
 
-APP_VERSION = "0.8.12"
+APP_VERSION = "0.8.13"
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _BUILD_ID_FILE = os.path.join(_REPO_ROOT, ".build_id")
@@ -31,6 +31,15 @@ def get_build_id() -> str:
 
 
 CHANGELOG: list[dict[str, Any]] = [
+    {
+        "version": "0.8.13",
+        "date": "2026-12-16",
+        "title": "Monthly .xlsx Self-Assessment Export & Updated Column Mapping",
+        "items": [
+            "Updated Self-Assessment column mappings to the exact 17 expense columns plus Sales (BE Secondary Salary Wages) and other income.",
+            "Download Self Assessment now exports a monthly .xlsx workbook matching the owner's template formatting, with dynamic tax-year dates.",
+        ],
+    },
     {
         "version": "0.8.12",
         "date": "15 Dec 2026",

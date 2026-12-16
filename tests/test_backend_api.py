@@ -1055,18 +1055,23 @@ def test_self_assessment_sheet_mapping_and_export(api_env):
     boot = client.get("/api/bootstrap?scope=Personal").json()
     sa_cols = boot["settings"]["sa_columns"]
     assert "Vehicle Expenses > Fuel" in sa_cols
-    assert "Websites / Software" in sa_cols
+    assert "Websites/ Software" in sa_cols
+    assert "IT Equipment or Repairs" in sa_cols
+    assert "Sales" in sa_cols
+    assert "other" in sa_cols
+    assert "Stock" not in sa_cols
     assert boot["settings"]["sa_category_map"] == {}
 
     # 2. Customise sa_columns and sa_category_map via PUT /api/settings
-    custom_cols = ["Vehicle Expenses > Fuel", "Websites / Software", "Custom Column"]
+    custom_cols = ["Vehicle Expenses > Fuel", "Websites/ Software", "Sales", "other"]
     res_set = client.put(
         "/api/settings?scope=Personal",
         json={
             "sa_columns": custom_cols,
             "sa_category_map": {
                 "Fuel": "Vehicle Expenses > Fuel",
-                "Software": "Websites / Software",
+                "Software": "Websites/ Software",
+                "BE Secondary Salary Wages": "Sales",
             },
         },
     )
@@ -1074,10 +1079,11 @@ def test_self_assessment_sheet_mapping_and_export(api_env):
     assert res_set.json()["settings"]["sa_columns"] == custom_cols
     assert res_set.json()["settings"]["sa_category_map"] == {
         "Fuel": "Vehicle Expenses > Fuel",
-        "Software": "Websites / Software",
+        "Software": "Websites/ Software",
+        "BE Secondary Salary Wages": "Sales",
     }
 
-    # 3. Seed transactions: mapped expense, mapped refund, formula-prefixed name, and unmapped category
+    # 3. Seed transactions in Jan 2026 (slot 9 -> expense row 17, income row 39)
     rows = [
         {
             "Date": "2026-01-15",
@@ -1099,64 +1105,45 @@ def test_self_assessment_sheet_mapping_and_export(api_env):
         },
         {
             "Date": "2026-01-12",
-            "Name": "=SUM(A1)",
-            "Amount": 5.00,
+            "Name": "Secondary Salary",
+            "Amount": 175.00,
             "Transaction_Type": "Income",
             "Bank": "Monzo",
-            "Category": "Software",
-            "Notes": "Refund",
+            "Category": "BE Secondary Salary Wages",
+            "Notes": "Salary",
         },
         {
             "Date": "2026-01-20",
-            "Name": "Post Office",
-            "Amount": 12.00,
-            "Transaction_Type": "Expense",
+            "Name": "HMRC",
+            "Amount": 50.00,
+            "Transaction_Type": "Income",
             "Bank": "Monzo",
-            "Category": "Misc",
-            "Notes": "Unmapped cat",
+            "Category": "Tax Refund",
+            "Notes": "Refund",
         },
     ]
     for item in rows:
         assert client.post("/api/transactions?scope=Personal", json=item).status_code == 200
 
-    # 4. Export sheet with unmapped category present -> Unmapped column included & TOTAL row
-    r_sheet = client.get(
-        "/api/transactions/export-sheet?scope=Personal&financial_year=2025-2026"
-        "&categories=Fuel&categories=Software&categories=Misc"
-    )
+    # 4. Export monthly .xlsx sheet for 2025-2026
+    r_sheet = client.get("/api/transactions/export-sheet?scope=Personal&financial_year=2025-2026")
     assert r_sheet.status_code == 200
-    assert "self_assessment_sheet.csv" in r_sheet.headers.get("content-disposition", "")
-    df_sheet = pd.read_csv(io.StringIO(r_sheet.text))
-    assert list(df_sheet.columns) == [
-        "Date",
-        "Description",
-        "Total",
-        "Vehicle Expenses > Fuel",
-        "Websites / Software",
-        "Custom Column",
-        "Unmapped",
-    ]
-    # Ordered chronologically, then TOTAL row
-    assert list(df_sheet["Description"]) == [
-        "JetBrains",
-        "'=SUM(A1)",
-        "Shell Garage",
-        "Post Office",
-        "TOTAL",
-    ]
-    total_row = df_sheet.iloc[-1]
-    assert float(total_row["Total"]) == 92.00
-    assert float(total_row["Vehicle Expenses > Fuel"]) == 60.00
-    assert float(total_row["Websites / Software"]) == 20.00
-    assert float(total_row["Custom Column"]) == 0.00
-    assert float(total_row["Unmapped"]) == 12.00
-
-    # 5. Export sheet when all filtered categories are mapped -> no Unmapped column
-    r_mapped = client.get(
-        "/api/transactions/export-sheet?scope=Personal&financial_year=2025-2026"
-        "&categories=Fuel&categories=Software"
+    assert (
+        r_sheet.headers["content-type"]
+        == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     )
-    assert r_mapped.status_code == 200
-    df_mapped = pd.read_csv(io.StringIO(r_mapped.text))
-    assert "Unmapped" not in list(df_mapped.columns)
-    assert float(df_mapped.iloc[-1]["Total"]) == 80.00
+    assert "self_assessment_sheet.xlsx" in r_sheet.headers.get("content-disposition", "")
+
+    import openpyxl
+
+    wb = openpyxl.load_workbook(io.BytesIO(r_sheet.content), data_only=False)
+    ws = wb[wb.sheetnames[0]]
+    assert ws["C4"].value.strftime("%Y-%m-%d") == "2026-04-05"
+    assert ws["A8"].value.strftime("%Y-%m-%d") == "2025-04-01"
+    assert ws["A20"].value.strftime("%Y-%m-%d") == "2026-04-01"
+    # Jan 2026 is slot 9 -> expense row 17, income row 39
+    assert ws["F17"].value == 60.00
+    assert ws["P17"].value == 25.00
+    assert ws["E39"].value == 175.00
+    assert ws["F39"].value == 3050.00
+
