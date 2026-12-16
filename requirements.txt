@@ -10,3 +10,4 @@ python-multipart
 gspread
 google-auth
 httpx
+openpyxl
