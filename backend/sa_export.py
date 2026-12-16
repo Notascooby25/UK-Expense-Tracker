@@ -36,6 +36,43 @@ EXPENSE_COLUMN_LETTERS: dict[str, str] = {
     "Charity Donation": "Z",
 }
 
+
+def _norm_heading(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", (text or "").lower()).strip()
+
+
+_NORMALIZED_EXPENSE_COLS: dict[str, str] = {
+    _norm_heading(k): v for k, v in EXPENSE_COLUMN_LETTERS.items()
+}
+_NORMALIZED_EXPENSE_COLS.update(
+    {
+        "vehicle expense fuel": "F",
+        "vehicle expense repairs": "G",
+        "vehicle expense licence": "H",
+        "vehicle expense license": "H",
+        "vehicle expense other": "I",
+        "vehicle expense others": "I",
+        "vehicle expenses other": "I",
+        "website software": "P",
+        "websites software": "P",
+        "charity donations": "Z",
+        "postage": "Q",
+        "telephone postage": "Q",
+        "accountancy vat": "M",
+        "acctncy vat": "M",
+        "it equipment or repairs": "O",
+        "tools p clothing": "L",
+    }
+)
+
+
+def _resolve_expense_col_letter(target: str | None) -> str | None:
+    if not target:
+        return None
+    if target in EXPENSE_COLUMN_LETTERS:
+        return EXPENSE_COLUMN_LETTERS[target]
+    return _NORMALIZED_EXPENSE_COLS.get(_norm_heading(target))
+
 SALARY_INCOME_CATEGORY = "BE Secondary Salary Wages"
 INCOME_SALES_COL = "E"
 INCOME_OTHER_COL = "F"
@@ -126,7 +163,7 @@ def build_self_assessment_xlsx(
                 income_totals[key] = income_totals.get(key, 0.0) + amount
             else:
                 target = cat_map.get(cat)
-                col_letter = EXPENSE_COLUMN_LETTERS.get(target or "")
+                col_letter = _resolve_expense_col_letter(target)
                 if col_letter:
                     key = (slot, col_letter)
                     expense_totals[key] = expense_totals.get(key, 0.0) + amount
