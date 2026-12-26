@@ -763,6 +763,8 @@ def export_transactions_csv(
         is_income = export_df["Transaction_Type"].fillna("").astype(str).str.strip() == "Income"
         export_df["Net_Expense"] = amt_num.where(~is_income, -amt_num).round(2)
         export_df = export_df[export_cols]
+        for text_col in ("Name", "Transaction_Type", "Bank", "Category", "Notes", "Financial_Year"):
+            export_df[text_col] = export_df[text_col].apply(_csv_text_safe)
     csv_bytes = export_df.to_csv(index=False, encoding="utf-8").encode("utf-8")
     return StreamingResponse(
         io.BytesIO(csv_bytes),
@@ -822,7 +824,7 @@ def export_transactions_summary_csv(
     for item in summary["by_category"]:
         rows_out.append(
             {
-                "Category": item["category"],
+                "Category": _csv_text_safe(item["category"]),
                 "Transactions": item["count"],
                 "Expenses_GBP": f"{item['expenses']:.2f}",
                 "Income_Refunds_GBP": f"{item['income_or_refunds']:.2f}",
@@ -1013,6 +1015,9 @@ def bulk_update_transactions(
     if not valid_ids:
         return {"saved": False, "affected": 0}
 
+    if payload.action not in {"update", "delete"}:
+        raise HTTPException(status_code=400, detail=f"Unsupported bulk action: {payload.action}")
+
     if payload.action == "delete":
         df = df.drop(index=valid_ids).reset_index(drop=True)
         save_transactions(norm_scope, df)
@@ -1097,7 +1102,10 @@ def import_csv_file(
 ) -> dict[str, Any]:
     norm_scope = normalize_scope(scope)
     settings = load_settings(norm_scope)
-    content = file.file.read()
+    max_import_bytes = 25 * 1024 * 1024
+    content = file.file.read(max_import_bytes + 1)
+    if len(content) > max_import_bytes:
+        raise HTTPException(status_code=413, detail="Uploaded file exceeds 25 MB limit.")
     hdr = None if source_format == "Barclaycard" else 0
     try:
         raw_df = pd.read_csv(io.BytesIO(content), header=hdr, encoding="utf-8")
