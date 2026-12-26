@@ -9,6 +9,14 @@ import plotly.express as px
 from streamlit_gsheets import GSheetsConnection
 import difflib
 from streamlit_cookies_controller import CookieController
+from backend.auth import (
+    check_login_throttle,
+    compare_text,
+    create_session_token,
+    record_login_failure,
+    record_login_success,
+    verify_session_token,
+)
 from cashflow_utils import (
     compute_committed_breakdown,
     compute_income_breakdown,
@@ -374,10 +382,9 @@ cookie_controller = CookieController()
 if "authenticated" not in st.session_state:
     st.session_state.authenticated = False
 
-# The get() method may return None on the first render while it fetches from the browser.
-# Once it returns 'true', we authenticate and rerun to bypass the login screen.
+# Verify signed session cookie before trusting it.
 cookie_auth = cookie_controller.get("uk_expense_auth")
-if cookie_auth == "true" and not st.session_state.authenticated:
+if verify_session_token(cookie_auth) is not None and not st.session_state.authenticated:
     st.session_state.authenticated = True
     st.rerun()
 
@@ -403,20 +410,30 @@ if not st.session_state.authenticated:
         remember_me = st.checkbox("Remember me for 30 days", value=True)
 
         if st.form_submit_button("Login"):
-            if username == valid_user and password == valid_pass:
+            throttle_key = "streamlit_local"
+            retry_after = check_login_throttle(throttle_key)
+            if retry_after:
+                st.error(f"Too many failed login attempts. Try again in {retry_after}s.")
+            elif compare_text(username.strip(), valid_user) and compare_text(password, valid_pass):
+                record_login_success(throttle_key)
                 st.session_state.authenticated = True
                 if remember_me:
+                    max_age = 30 * 24 * 60 * 60
                     cookie_controller.set(
                         "uk_expense_auth",
-                        "true",
-                        max_age=30 * 24 * 60 * 60,
+                        create_session_token(valid_user, max_age=max_age),
+                        max_age=max_age,
                         expires=datetime.now() + timedelta(days=30),
                     )  # 30 days
                 else:
                     # Session cookie (expires on browser close)
-                    cookie_controller.set("uk_expense_auth", "true")
+                    cookie_controller.set(
+                        "uk_expense_auth",
+                        create_session_token(valid_user, max_age=24 * 60 * 60),
+                    )
                 st.rerun()
             else:
+                record_login_failure(throttle_key)
                 st.error("Incorrect username or password.")
     st.stop()
 

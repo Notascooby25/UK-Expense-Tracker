@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from typing import Any
 
-APP_VERSION = "0.8.14"
+APP_VERSION = "0.8.15"
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _BUILD_ID_FILE = os.path.join(_REPO_ROOT, ".build_id")
@@ -31,6 +31,17 @@ def get_build_id() -> str:
 
 
 CHANGELOG: list[dict[str, Any]] = [
+    {
+        "version": "0.8.15",
+        "date": "2026-12-26",
+        "title": "Security Hardening & Production Service Cleanup",
+        "items": [
+            "Removed the legacy Streamlit service from the production Docker Compose stack so only the hardened web app is exposed.",
+            "Hardened session and login security: signed session cookies in app.py, optional dedicated session_secret support, and targeted login throttle eviction.",
+            "Sanitised text columns in CSV exports to prevent spreadsheet formula injection.",
+            "Added a 25 MB upload limit on CSV imports, bulk action validation, and Google Sheets URL validation.",
+        ],
+    },
     {
         "version": "0.8.14",
         "date": "2026-12-16",

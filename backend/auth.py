@@ -69,7 +69,17 @@ def record_login_failure(client_key: str) -> None:
     now = _now()
     with _login_failures_lock:
         if len(_login_failures) >= _MAX_TRACKED_CLIENTS and client_key not in _login_failures:
-            _login_failures.clear()
+            expired = [
+                k
+                for k, (_, first_at, locked_until) in _login_failures.items()
+                if (locked_until and locked_until <= now)
+                or (not locked_until and now - first_at > FAILURE_WINDOW_SECONDS)
+            ]
+            for k in expired:
+                del _login_failures[k]
+            if len(_login_failures) >= _MAX_TRACKED_CLIENTS:
+                oldest_key = min(_login_failures, key=lambda k: _login_failures[k][1])
+                del _login_failures[oldest_key]
         entry = _login_failures.get(client_key)
         if entry is None or now - entry[1] > FAILURE_WINDOW_SECONDS:
             entry = [0.0, now, 0.0]
@@ -163,14 +173,24 @@ def get_auth_credentials() -> tuple[str | None, str | None, str | None]:
 
 
 def _get_signing_key() -> bytes:
-    """Derive HMAC signing key from configured password or ephemeral fallback."""
-    _, valid_pass, _ = get_auth_credentials()
-    seed = valid_pass if valid_pass else _FALLBACK_SIGNING_SECRET
+    """Derive HMAC signing key from [auth] session_secret, password, or ephemeral fallback."""
+    secrets_data = load_secrets_toml()
+    auth_data = secrets_data.get("auth", {})
+    session_secret = (
+        str(auth_data.get("session_secret", "")).strip() if isinstance(auth_data, dict) else ""
+    )
+    if session_secret:
+        seed = session_secret
+    else:
+        _, valid_pass, _ = get_auth_credentials()
+        seed = valid_pass if valid_pass else _FALLBACK_SIGNING_SECRET
     return hashlib.sha256(f"uk_expense_tracker_session:{seed}".encode("utf-8")).digest()
 
 
 def create_session_token(username: str, max_age: int = SESSION_MAX_AGE_SECONDS) -> str:
     """Create an HMAC-SHA256 signed session token with expiration timestamp."""
+    if "|" in username:
+        raise ValueError("Username cannot contain '|'.")
     exp = int(time.time()) + max_age
     payload = f"{username}|{exp}"
     sig = hmac.new(_get_signing_key(), payload.encode("utf-8"), hashlib.sha256).hexdigest()

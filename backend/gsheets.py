@@ -16,8 +16,13 @@ SCOPES = [
 
 def fetch_google_sheet_dataframe(spreadsheet_url: str, worksheet_name: str) -> pd.DataFrame:
     """Fetch a worksheet from Google Sheets into a pandas DataFrame."""
-    if not spreadsheet_url or not str(spreadsheet_url).strip():
+    url = str(spreadsheet_url or "").strip()
+    if not url:
         raise ValueError("Monzo Google Sheet URL is not configured.")
+    if not url.startswith("https://docs.google.com/spreadsheets/"):
+        raise ValueError(
+            "Invalid Google Sheet URL. Expected a https://docs.google.com/spreadsheets/ URL."
+        )
 
     secrets_data = load_secrets_toml()
     connections = secrets_data.get("connections", {})

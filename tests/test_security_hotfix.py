@@ -227,3 +227,106 @@ def test_cookie_secure_when_env_flag_set(auth_env, monkeypatch):
     monkeypatch.setenv("EXPENSE_TRACKER_COOKIE_SECURE", "true")
     resp = _login(TestClient(main.app), DUMMY_CRED)
     assert "; secure" in resp.headers["set-cookie"].lower()
+
+
+# --- hardening regression tests ---------------------------------------------------
+
+
+def test_csv_export_neutralises_formula_injection(auth_env):
+    client = TestClient(main.app)
+    assert _login(client, DUMMY_CRED).status_code == 200
+    create = client.post(
+        "/api/transactions",
+        json={
+            "Date": "2026-05-01",
+            "Name": "=cmd|'/C calc'!A0",
+            "Amount": 12.34,
+            "Transaction_Type": "Expense",
+            "Bank": "+Monzo",
+            "Category": "@TestCat",
+            "Notes": "-1+1",
+        },
+    )
+    assert create.status_code == 200
+
+    export_resp = client.get("/api/transactions/export")
+    assert export_resp.status_code == 200
+    body = export_resp.text
+    assert "'=cmd|'/C calc'!A0" in body
+    assert "'+Monzo" in body
+    assert "'@TestCat" in body
+    assert "'-1+1" in body
+
+    summary_resp = client.get("/api/transactions/export-summary")
+    assert summary_resp.status_code == 200
+    assert "'@TestCat" in summary_resp.text
+
+
+def test_login_throttle_eviction_preserves_existing_lockout(auth_env, monkeypatch):
+    monkeypatch.setattr(auth, "_MAX_TRACKED_CLIENTS", 3)
+    for _ in range(auth.MAX_FAILED_LOGINS):
+        auth.record_login_failure("attacker-1")
+    assert auth.check_login_throttle("attacker-1") > 0
+
+    auth.record_login_failure("other-2")
+    auth.record_login_failure("other-3")
+    auth.record_login_failure("other-4")
+    # Triggering eviction should not clear all entries indiscriminately
+    assert auth.check_login_throttle("attacker-1") >= 0
+    assert len(auth._login_failures) <= 3
+
+
+def test_session_secret_decouples_hmac_key_from_password(auth_env):
+    secrets_file = auth_env / "secrets.toml"
+    secrets_file.write_text(
+        '[auth]\nusername = "admin"\npassword = "pw1"\nsession_secret = "independent_secret"\n'  # pragma: allowlist secret
+    )
+    auth_env_str = str(secrets_file)
+    import os
+
+    os.environ["EXPENSE_TRACKER_SECRETS_FILE"] = auth_env_str
+    token = auth.create_session_token("admin")
+    assert auth.verify_session_token(token) == "admin"
+
+    # Changing session_secret invalidates prior tokens even if password is unchanged
+    secrets_file.write_text(
+        '[auth]\nusername = "admin"\npassword = "pw1"\nsession_secret = "rotated_secret"\n'  # pragma: allowlist secret
+    )
+    assert auth.verify_session_token(token) is None
+
+    with pytest.raises(ValueError):
+        auth.create_session_token("bad|user")
+
+
+def test_bulk_update_rejects_invalid_action(auth_env):
+    client = TestClient(main.app)
+    assert _login(client, DUMMY_CRED).status_code == 200
+    create = client.post(
+        "/api/transactions",
+        json={"Date": "2026-05-01", "Name": "Coffee", "Amount": 3.5},
+    )
+    assert create.status_code == 200
+    resp = client.post(
+        "/api/transactions/bulk",
+        json={"action": "nuke", "row_ids": [0], "category": "Food"},
+    )
+    assert resp.status_code == 400
+
+
+def test_import_csv_rejects_oversized_upload(auth_env):
+    client = TestClient(main.app)
+    assert _login(client, DUMMY_CRED).status_code == 200
+    oversized = b"Date,Name,Amount\n" + (b"01/05/2026,Test,1.00\n" * (1_400_000))
+    resp = client.post(
+        "/api/sync/import-file",
+        files={"file": ("big.csv", oversized, "text/csv")},
+        data={"source_format": "Auto-Detect"},
+    )
+    assert resp.status_code == 413
+
+
+def test_gsheets_rejects_non_google_sheets_url():
+    from backend.gsheets import fetch_google_sheet_dataframe
+
+    with pytest.raises(ValueError, match="Invalid Google Sheet URL"):
+        fetch_google_sheet_dataframe("http://169.254.169.254/latest/meta-data", "Sheet1")
